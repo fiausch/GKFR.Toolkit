@@ -61,30 +61,25 @@ namespace GKFR.FOV
 
         void ApplyFOVAdjustment()
         {
+            var camera = Camera.main;
+            if (camera == null) return;
+            
             if (!fovActive)
             {
                 // Restore original values
-                var camera = Camera.main;
-                if (camera != null)
-                {
-                    camera.fieldOfView = originalFov;
-                    camera.farClipPlane = originalFarClip;
-                }
+                camera.fieldOfView = originalFov;
+                camera.farClipPlane = originalFarClip;
                 return;
             }
 
             // Apply adjusted values
-            var camera = Camera.main;
-            if (camera != null)
-            {
-                // Store original values
-                originalFov = camera.fieldOfView;
-                originalFarClip = camera.farClipPlane;
-                
-                // Apply new values
-                camera.fieldOfView = originalFov * fovMultiplier.Value;
-                camera.farClipPlane = originalFarClip * farClipMultiplier.Value;
-            }
+            // Store original values
+            originalFov = camera.fieldOfView;
+            originalFarClip = camera.farClipPlane;
+            
+            // Apply new values
+            camera.fieldOfView = originalFov * fovMultiplier.Value;
+            camera.farClipPlane = originalFarClip * farClipMultiplier.Value;
         }
 
         void OnDisable()
@@ -93,11 +88,11 @@ namespace GKFR.FOV
             if (fovActive)
             {
                 fovActive = false;
-                var camera = Camera.main;
-                if (camera != null)
+                var existingCamera = Camera.main;
+                if (existingCamera != null)
                 {
-                    camera.fieldOfView = originalFov;
-                    camera.farClipPlane = originalFarClip;
+                    existingCamera.fieldOfView = originalFov;
+                    existingCamera.farClipPlane = originalFarClip;
                 }
             }
         }

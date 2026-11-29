@@ -1,10 +1,12 @@
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
 using UnityEngine;
 
 namespace GKFR.KartScale
 {
-    // Grow/shrink your kart + hitbox (the spectator mod already scales kart objects)
+    // Grow/shrink your kart + hitbox
     //
     //   NUMPAD +  / NUMPAD -   increase/decrease kart scale
     //
@@ -16,6 +18,7 @@ namespace GKFR.KartScale
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
+        internal static new ManualLogSource Logger;
 
         ConfigEntry<bool> enabledEntry;
         ConfigEntry<KeyCode> scaleUpKey;
@@ -25,8 +28,8 @@ namespace GKFR.KartScale
         ConfigEntry<float> maxScale;
         
         float currentScale = 1.0f;
+        Harmony harmony;
         
-        // IGkfrMod metadata for the optional GKFR ModLoader window.
         public string Id => PluginGuid;
         public string DisplayName => "Kart Scale";
         public string Description => "Grow/shrink your kart + hitbox.";
@@ -40,13 +43,17 @@ namespace GKFR.KartScale
         void Awake()
         {
             Instance = this;
-            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch. When off, keys do nothing.");
-            scaleUpKey = Config.Bind("Controls", "ScaleUpKey", KeyCode.KeypadPlus, "Key to increase kart scale");
-            scaleDownKey = Config.Bind("Controls", "ScaleDownKey", KeyCode.KeypadMinus, "Key to decrease kart scale");
-            scaleStep = Config.Bind("Scale", "ScaleStep", 0.1f, "Amount to change scale per key press");
-            minScale = Config.Bind("Scale", "MinScale", 0.5f, "Minimum scale allowed");
-            maxScale = Config.Bind("Scale", "MaxScale", 2.0f, "Maximum scale allowed");
+            Logger = base.Logger;
+            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch.");
+            scaleUpKey = Config.Bind("Controls", "ScaleUpKey", KeyCode.KeypadPlus, "Key to increase scale");
+            scaleDownKey = Config.Bind("Controls", "ScaleDownKey", KeyCode.KeypadMinus, "Key to decrease scale");
+            scaleStep = Config.Bind("Scale", "ScaleStep", 0.1f, "Amount to change scale per press");
+            minScale = Config.Bind("Scale", "MinScale", 0.5f, "Minimum scale");
+            maxScale = Config.Bind("Scale", "MaxScale", 2.0f, "Maximum scale");
 
+            harmony = new Harmony(PluginGuid);
+            harmony.PatchAll(typeof(ScalePatches));
+            
             Logger.LogInfo("Tera GKFR Kart Scale loaded. Use keypad +/- to adjust scale.");
         }
 
@@ -54,52 +61,105 @@ namespace GKFR.KartScale
         {
             if (!Enabled) return;
             
-            // Handle scale changes
             if (Input.GetKeyDown(scaleUpKey.Value))
             {
                 currentScale = Mathf.Min(currentScale + scaleStep.Value, maxScale.Value);
-                ApplyScale();
+                ScalePatches.SetCurrentScale(currentScale);
                 Logger.LogInfo("Kart scale: " + currentScale.ToString("F2"));
             }
             
             if (Input.GetKeyDown(scaleDownKey.Value))
             {
                 currentScale = Mathf.Max(currentScale - scaleStep.Value, minScale.Value);
-                ApplyScale();
+                ScalePatches.SetCurrentScale(currentScale);
                 Logger.LogInfo("Kart scale: " + currentScale.ToString("F2"));
-            }
-        }
-
-        void ApplyScale()
-        {
-            var gameMode = Singleton<GameManager>.Instance.GameMode;
-            if (gameMode == null) return;
-
-            // Find the current player kart using GameMode and Driver.IsHuman property
-            foreach (var driver in gameMode.Drivers.Values)
-            {
-                if (driver != null && driver.IsHuman && driver.Kart != null)
-                {
-                    // Apply scale to kart - this would need to be adjusted based on actual kart structure
-                    try
-                    {
-                        var kart = driver.Kart;
-                        // This is a placeholder - actual implementation depends on how kart scaling works in the game
-                        Logger.LogInfo("Applying scale " + currentScale + " to player kart");
-                    }
-                    catch (System.Exception e)
-                    {
-                        Logger.LogError("Error applying scale: " + e.Message);
-                    }
-                }
             }
         }
 
         void OnDisable()
         {
-            // Reset to normal scale when disabled
+            ScalePatches.ResetScale();
+        }
+        
+        void OnDestroy()
+        {
+            harmony?.UnpatchSelf();
+        }
+    }
+    
+    static class ScalePatches
+    {
+        private static float currentScale = 1.0f;
+        private static bool isScaling = false;
+        
+        public static void SetCurrentScale(float scale)
+        {
+            currentScale = scale;
+            isScaling = true;
+        }
+        
+        public static void ResetScale()
+        {
             currentScale = 1.0f;
-            ApplyScale();
+            isScaling = false;
+        }
+        
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(Kart), "Awake")]
+        static void ScaleKartTransform(Kart __instance)
+        {
+            if (!Plugin.Instance.Enabled || !isScaling)
+                return;
+                
+            try
+            {
+                if (__instance.transform != null)
+                {
+                    __instance.transform.localScale = new Vector3(currentScale, currentScale, currentScale);
+                    Plugin.Logger.LogInfo($"Scaled kart transform to {currentScale}");
+                }
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"Error scaling kart transform: {e.Message}");
+            }
+        }
+        
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(Kart), "Start")]
+        static void ScaleKartCollider(Kart __instance)
+        {
+            if (!Plugin.Instance.Enabled || !isScaling)
+                return;
+                
+            try
+            {
+                var colliders = __instance.GetComponents<Collider>();
+                foreach (var collider in colliders)
+                {
+                    if (collider == null) continue;
+                    
+                    if (collider is CapsuleCollider capsule)
+                    {
+                        capsule.radius = capsule.radius * currentScale;
+                        capsule.height = capsule.height * currentScale;
+                    }
+                    else if (collider is SphereCollider sphere)
+                    {
+                        sphere.radius = sphere.radius * currentScale;
+                    }
+                    else if (collider is BoxCollider box)
+                    {
+                        box.size = box.size * currentScale;
+                    }
+                }
+                
+                Plugin.Logger.LogInfo($"Scaled kart colliders to {currentScale}");
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"Error scaling kart colliders: {e.Message}");
+            }
         }
     }
 }

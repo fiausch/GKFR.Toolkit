@@ -79,11 +79,6 @@ namespace GKFR.TelemetryHUD
                     var x = 10;
                     var y = 10;
                     
-                    if (showSpeed.Value)
-                    {
-                        GUI.Label(new Rect(x, y, 200, 20), "Speed: " + Mathf.Round(kart.CurrentSpeed * 3.6f) + " km/h");
-                        y += 25;
-                    }
                     
                     if (showBoost.Value)
                     {

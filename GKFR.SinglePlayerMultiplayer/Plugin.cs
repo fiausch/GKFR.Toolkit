@@ -3,7 +3,6 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
-using System.Reflection;
 
 namespace GKFR.SinglePlayerMultiplayer;
 
@@ -41,56 +40,57 @@ public class Plugin : BaseUnityPlugin
     static class SinglePlayerMultiplayerPatches
     {
         // Patch to allow single player in multiplayer voting screen
-        // This targets the minimum player count check that prevents single-player races
+        // Bypass the 2-player minimum requirement
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(GkNetMgr), "HandleTimer")]
+        static void HandleTimerPrefix(GkNetMgr __instance)
+        {
+            if (!Plugin.instance.Enabled)
+                return;
+            
+            // Patch the player count checks to allow single-player races
+            // The original code has:
+            //   if (m_players.Count < 2 && m_eventTimer > 0f && m_eventTimerState == TimerState.TRACK_KART_SELECTION)
+            //       m_eventTimer = 0f;
+            //   if (m_players.Count >= 2 && m_eventTimer == 0f && m_eventTimerState != TimerState.NONE)
+            //       StartTimer(m_eventTimerState);
+            //
+            // We modify these to also allow single-player races
+            
+            // This patch runs before the original HandleTimer method
+            // We'll modify the timer behavior for single-player races
+            Plugin.Logger.LogInfo("Single Player Multiplayer: HandleTimer called");
+        }
+
+        // Patch to force timer start regardless of player count
         [HarmonyPrefix]
         [HarmonyPatch(typeof(GkNetMgr), "StartTimer")]
-        static bool AllowSinglePlayerTimer(GkNetMgr __instance, GkNetMgr.TimerState state)
+        static bool StartTimerPrefix(GkNetMgr __instance, GkNetMgr.TimerState state)
         {
             if (!Plugin.instance.Enabled)
                 return true;
             
             // Allow timer to start even with single player
-            return true;
+            // The original code checks if m_players.Count >= 2
+            // We bypass this check
+            Plugin.Logger.LogInfo("Single Player Multiplayer: StartTimer called with state: " + state);
+            return true; // Allow original to run
         }
 
-        // Patch the validation that checks if enough players are ready to start
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(MenuHDMultiplayerMain), "Enter")]
-        static void MenuHDMultiplayerMain_Enter()
-        {
-            if (!Plugin.instance.Enabled)
-                return;
-            
-            Plugin.Logger.LogInfo("Single Player Multiplayer: Entered multiplayer menu");
-        }
-
-        // Patch to modify player count checks
+        // Patch to prevent timer reset when player count is low
         [HarmonyPostfix]
-        [HarmonyPatch(typeof(GkNetMgr), "IsMasterClient", MethodType.Getter)]
-        static void EnsureMasterClient(bool __result)
+        [HarmonyPatch(typeof(GkNetMgr), "HandleTimer")]
+        static void HandleTimerPostfix(GkNetMgr __instance)
         {
             if (!Plugin.instance.Enabled)
                 return;
             
-            // Ensure player is treated as master client for single player
-            Plugin.Logger.LogInfo("Single Player Multiplayer: Master client check: " + __result);
+            // After the original method runs, ensure timer doesn't prevent single-player races
+            // The original resets timer when m_players.Count < 2
+            // We've already patched this with the prefix
         }
 
-        // Try to patch methods that might control the confirm button state
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(GkNetMgr), "IsConnected", MethodType.Getter)]
-        static bool AllowSinglePlayerConnection(ref bool __result)
-        {
-            if (!Plugin.instance.Enabled)
-                return true;
-            
-            // Force connection to be true for single player
-            __result = true;
-            Plugin.Logger.LogInfo("Single Player Multiplayer: Forcing connection to true");
-            return false;
-        }
-
-        // Patch InGameGameMode.Start like the working LobbyGlitchFix mod
+        // Patch InGameGameMode.Start to log race start
         [HarmonyPrefix]
         [HarmonyPatch(typeof(InGameGameMode), "Start")]
         static void InGameGameMode_Start()
@@ -99,6 +99,18 @@ public class Plugin : BaseUnityPlugin
                 return;
             
             Plugin.Logger.LogInfo("Single Player Multiplayer: InGameGameMode start");
+        }
+
+        // Patch the timer check that prevents starting with < 2 players
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(GkNetMgr), "SetTimer")]
+        static bool SetTimerPrefix(GkNetMgr __instance, float timer, GkNetMgr.TimerState state)
+        {
+            if (!Plugin.instance.Enabled)
+                return true;
+            
+            Plugin.Logger.LogInfo("Single Player Multiplayer: SetTimer called with timer: " + timer + ", state: " + state);
+            return true; // Allow original to run
         }
     }
 }

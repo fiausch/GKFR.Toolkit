@@ -1,14 +1,11 @@
-using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
 using UnityEngine;
 
 namespace GKFR.Godmode
 {
-    // Enables godmode for karts - makes them invincible to damage.
-    //
-    //   F5   toggle godmode on/off
-    //
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
@@ -17,19 +14,20 @@ namespace GKFR.Godmode
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
+        internal static new ManualLogSource Logger;
 
         ConfigEntry<bool> enabledEntry;
         ConfigEntry<KeyCode> toggleKey;
         ConfigEntry<bool> disableDamage;
-        ConfigEntry<int> godmodeMode; // 0=player only, 1=all humans, 2=all karts, 3=AI only
+        ConfigEntry<int> godmodeMode;
         
         bool godmodeActive;
-        int currentMode = 0; // 0=player only, 1=all humans, 2=all karts, 3=AI only
+        int currentMode = 0;
+        Harmony harmony;
         
-        // IGkfrMod metadata for the optional GKFR ModLoader window.
         public string Id => PluginGuid;
         public string DisplayName => "Godmode";
-        public string Description => "Makes karts invincible to damage. F5 toggles godmode.";
+        public string Description => "Makes karts invincible. F5 toggles godmode.";
 
         public bool Enabled
         {
@@ -40,11 +38,15 @@ namespace GKFR.Godmode
         void Awake()
         {
             Instance = this;
-            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch. When off, F5 does nothing.");
-            toggleKey = Config.Bind("General", "ToggleKey", KeyCode.F5, "Key to toggle godmode on/off.");
-            disableDamage = Config.Bind("General", "DisableDamage", true, "Disable damage to player karts when godmode is active.");
-            godmodeMode = Config.Bind("General", "GodmodeMode", 0, "0=player only, 1=all humans, 2=all karts, 3=AI only");
+            Logger = base.Logger;
+            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch.");
+            toggleKey = Config.Bind("General", "ToggleKey", KeyCode.F5, "Key to toggle godmode.");
+            disableDamage = Config.Bind("General", "DisableDamage", true, "Disable damage when godmode active.");
+            godmodeMode = Config.Bind("General", "GodmodeMode", 0, "0=player,1=all humans,2=all karts,3=AI");
 
+            harmony = new Harmony(PluginGuid);
+            harmony.PatchAll(typeof(GodmodePatches));
+            
             Logger.LogInfo("Tera GKFR Godmode loaded. Toggle with " + toggleKey.Value + ".");
         }
 
@@ -53,113 +55,101 @@ namespace GKFR.Godmode
             if (Input.GetKeyDown(toggleKey.Value) && Enabled)
             {
                 godmodeActive = !godmodeActive;
-                
-                // Cycle through modes when toggling
                 currentMode = (currentMode + 1) % 4;
                 Logger.LogInfo("Godmode " + (godmodeActive ? "on" : "off") + " - Mode: " + currentMode);
-                
-                // Apply the godmode effect
-                ApplyGodmodeEffect();
-            }
-        }
-
-        void ApplyGodmodeEffect()
-        {
-            if (!godmodeActive || !disableDamage.Value)
-                return;
-
-            // Find the current player kart using GameMode and Driver.IsHuman property
-            var gameMode = Singleton<GameManager>.Instance.GameMode;
-            if (gameMode == null)
-                return;
-
-            switch (currentMode)
-            {
-                case 0: // Player only
-                    ApplyGodmodeToPlayer(gameMode);
-                    break;
-                case 1: // All humans
-                    ApplyGodmodeToAllHumans(gameMode);
-                    break;
-                case 2: // All karts
-                    ApplyGodmodeToAllKarts(gameMode);
-                    break;
-                case 3: // AI only
-                    ApplyGodmodeToAIOnly(gameMode);
-                    break;
-            }
-        }
-
-        void ApplyGodmodeToPlayer(GameMode gameMode)
-        {
-            // Find the current player kart using GameMode and Driver.IsHuman property
-            foreach (var driver in gameMode.Drivers.Values)
-            {
-                if (driver != null && driver.IsHuman && driver.Kart != null)
-                {
-                    // Enable invincibility by activating blinking invulnerability 
-                    driver.ActivateBlinkingInvulnerability();
-                }
-            }
-        }
-
-        void ApplyGodmodeToAllHumans(GameMode gameMode)
-        {
-            // Apply to all human drivers
-            foreach (var driver in gameMode.Drivers.Values)
-            {
-                if (driver != null && driver.IsHuman && driver.Kart != null)
-                {
-                    driver.ActivateBlinkingInvulnerability();
-                }
-            }
-        }
-
-        void ApplyGodmodeToAllKarts(GameMode gameMode)
-        {
-            // Apply to all karts regardless of driver type
-            foreach (var driver in gameMode.Drivers.Values)
-            {
-                if (driver != null && driver.Kart != null)
-                {
-                    driver.ActivateBlinkingInvulnerability();
-                }
-            }
-        }
-
-        void ApplyGodmodeToAIOnly(GameMode gameMode)
-        {
-            // Apply to all AI drivers only
-            foreach (var driver in gameMode.Drivers.Values)
-            {
-                if (driver != null && !driver.IsHuman && driver.Kart != null)
-                {
-                    driver.ActivateBlinkingInvulnerability();
-                }
+                GodmodePatches.SetGodmodeState(godmodeActive, currentMode);
             }
         }
 
         void OnDisable()
         {
-            // Re-enable normal damage when disabled
             if (godmodeActive)
             {
                 godmodeActive = false;
-                // Reset any godmode effects
-                var gameMode = Singleton<GameManager>.Instance.GameMode;
-                if (gameMode == null)
-                    return;
-
-                // Apply cleanup to all karts that were affected
-                foreach (var driver in gameMode.Drivers.Values)
+                GodmodePatches.SetGodmodeState(false, 0);
+            }
+        }
+        
+        void OnDestroy()
+        {
+            harmony?.UnpatchSelf();
+        }
+    }
+    
+    static class GodmodePatches
+    {
+        private static bool isGodmodeActive = false;
+        private static int godmodeMode = 0;
+        private static Plugin plugin => Plugin.Instance;
+        
+        public static void SetGodmodeState(bool active, int mode)
+        {
+            isGodmodeActive = active;
+            godmodeMode = mode;
+            
+            // Apply godmode to all relevant drivers immediately
+            ApplyGodmodeToAll();
+        }
+        
+        private static void ApplyGodmodeToAll()
+        {
+            if (!plugin.Enabled) return;
+            
+            var gameMode = Singleton<GameManager>.Instance?.GameMode;
+            if (gameMode == null) return;
+            
+            foreach (var driver in gameMode.Drivers.Values)
+            {
+                if (driver != null)
                 {
-                    if (driver != null && driver.Kart != null)
+                    bool shouldProtect = false;
+                    switch (godmodeMode)
                     {
-                        // Stop blinking invulnerability to restore normal behavior
-                        driver.StopBlinkingInvulnerability();
+                        case 0: shouldProtect = driver.IsHuman; break;
+                        case 1: shouldProtect = driver.IsHuman; break;
+                        case 2: shouldProtect = true; break;
+                        case 3: shouldProtect = !driver.IsHuman; break;
+                    }
+                    
+                    if (shouldProtect && isGodmodeActive)
+                    {
+                        driver.SetInvulnerabilityActive(true);
+                        Plugin.Logger?.LogInfo("Godmode: Invulnerability enabled for driver " + driver.Id);
+                    }
+                    else
+                    {
+                        driver.SetInvulnerabilityActive(false);
+                        Plugin.Logger?.LogInfo("Godmode: Invulnerability disabled for driver " + driver.Id);
                     }
                 }
             }
+        }
+        
+        // Patch SetInvulnerabilityActive to ensure it works correctly
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(Driver), "SetInvulnerabilityActive")]
+        static bool SetInvulnerabilityActivePrefix(Driver __instance, bool value)
+        {
+            if (!isGodmodeActive || !plugin.Enabled)
+                return true;
+            
+            bool shouldProtect = false;
+            switch (godmodeMode)
+            {
+                case 0: shouldProtect = __instance.IsHuman; break;
+                case 1: shouldProtect = __instance.IsHuman; break;
+                case 2: shouldProtect = true; break;
+                case 3: shouldProtect = !__instance.IsHuman; break;
+            }
+            
+            if (shouldProtect && value == false)
+            {
+                // Prevent disabling invulnerability when godmode is active
+                Plugin.Logger?.LogInfo("Godmode: Prevented disabling invulnerability for driver " + __instance.Id);
+                return false;
+            }
+            
+            return true;
         }
     }
 }
