@@ -1,0 +1,15 @@
+# GKFR Camera Modes
+
+Switch between different camera modes during races.
+
+## Features
+- Third-person (default)
+- First-person view
+- Follow camera
+- Static camera
+
+## Controls
+- F8: Cycle through camera modes
+
+## Configuration
+- Camera modes can be customized in config

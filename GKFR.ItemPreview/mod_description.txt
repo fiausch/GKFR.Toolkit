@@ -1,0 +1,11 @@
+# GKFR Item Preview
+
+Preview items in the menu before the race starts.
+
+## Features
+- View available items in inventory
+- See item quantities before race
+- Refresh item display
+
+## Controls
+- F9: Toggle item preview on/off

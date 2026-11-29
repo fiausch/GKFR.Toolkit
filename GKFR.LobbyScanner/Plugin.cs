@@ -9,19 +9,6 @@ using System.Reflection;
 
 namespace GKFR.LobbyScanner
 {
-    // Lobby Scanner - Scans servers for lobbies and reports new ones
-    //
-    // Features:
-    // - Scans all servers for lobbies in an infinite loop
-    // - Reports new lobbies (open, in progress, closed)
-    // - Auto-join available lobbies
-    // - Configurable scan interval
-    // - Filter by player count, track, mode
-    //
-    // Usage:
-    // - Press F9 to toggle scanner on/off
-    // - Press F10 to manually scan once
-    //
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
@@ -39,15 +26,13 @@ namespace GKFR.LobbyScanner
         ConfigEntry<bool> autoJoinEnabled;
         ConfigEntry<int> minPlayers;
         ConfigEntry<int> maxPlayers;
-        ConfigEntry<string> preferredTrack;
-        ConfigEntry<string> preferredMode;
 
         bool scannerActive;
         float lastScanTime;
         Harmony harmony;
         
-        // Track seen lobbies to avoid duplicate reports
         HashSet<string> seenLobbies = new HashSet<string>();
+        List<RoomInfo> currentLobbies = new List<RoomInfo>();
 
         public string Id => PluginGuid;
         public string DisplayName => "Lobby Scanner";
@@ -71,11 +56,8 @@ namespace GKFR.LobbyScanner
             autoJoinEnabled = Config.Bind("AutoJoin", "Enabled", false, "Automatically join new lobbies.");
             minPlayers = Config.Bind("Filter", "MinPlayers", 0, "Minimum players required.");
             maxPlayers = Config.Bind("Filter", "MaxPlayers", 8, "Maximum players allowed.");
-            preferredTrack = Config.Bind("Filter", "PreferredTrack", "", "Track name to filter by (empty = no filter).");
-            preferredMode = Config.Bind("Filter", "PreferredMode", "", "Game mode to filter by (empty = no filter).");
 
             harmony = new Harmony(PluginGuid);
-            harmony.PatchAll(typeof(LobbyScannerPatches));
             
             Logger.LogInfo("Tera GKFR Lobby Scanner loaded.");
             Logger.LogInfo("Press " + toggleKey.Value + " to toggle scanner.");
@@ -86,20 +68,17 @@ namespace GKFR.LobbyScanner
         {
             if (!Enabled) return;
             
-            // Toggle scanner with key
             if (Input.GetKeyDown(toggleKey.Value))
             {
                 scannerActive = !scannerActive;
                 Logger.LogInfo("Lobby scanner " + (scannerActive ? "enabled" : "disabled"));
             }
             
-            // Manual scan
             if (Input.GetKeyDown(manualScanKey.Value))
             {
                 ScanForLobbies();
             }
             
-            // Auto-scan if enabled
             if (scannerActive && Time.time >= lastScanTime + scanInterval.Value)
             {
                 ScanForLobbies();
@@ -113,7 +92,6 @@ namespace GKFR.LobbyScanner
             
             try
             {
-                // Get GkNetMgr instance
                 var netMgr = GetGkNetMgr();
                 if (netMgr == null)
                 {
@@ -121,24 +99,27 @@ namespace GKFR.LobbyScanner
                     return;
                 }
                 
-                // Get current room info
-                var currentRoom = GetRoom(netMgr);
-                if (currentRoom == null)
+                var isConnected = GetIsConnected(netMgr);
+                if (!isConnected)
                 {
-                    Logger.LogInfo("No current room - may not be connected to server");
+                    Logger.LogInfo("Not connected to Photon - attempting to connect...");
+                    ConnectToPhoton(netMgr);
                     return;
                 }
                 
-                // Get player list
-                var players = GetPlayers(netMgr);
-                
-                // Report lobby info
-                ReportLobbyInfo(currentRoom, players);
-                
-                // Check for auto-join
-                if (autoJoinEnabled.Value)
+                var currentRoom = GetCurrentRoom(netMgr);
+                if (currentRoom != null)
                 {
-                    TryAutoJoin(currentRoom, players);
+                    ReportRoomInfo(currentRoom, netMgr);
+                }
+                else
+                {
+                    Logger.LogInfo("No current room - browsing available lobbies...");
+                }
+                
+                if (autoJoinEnabled.Value && currentRoom == null)
+                {
+                    TryJoinAvailableLobby(netMgr);
                 }
             }
             catch (System.Exception e)
@@ -153,35 +134,27 @@ namespace GKFR.LobbyScanner
             return GameObject.FindObjectOfType<GkNetMgr>();
         }
 
-        object GetRoom(GkNetMgr netMgr)
+        bool GetIsConnected(GkNetMgr netMgr)
         {
-            var currentRoomField = AccessTools.Field(netMgr.GetType(), "m_currentRoom");
-            if (currentRoomField != null)
+            var isConnectedProp = netMgr.GetType().GetProperty("IsConnected");
+            if (isConnectedProp != null)
             {
-                return currentRoomField.GetValue(netMgr);
+                return (bool)isConnectedProp.GetValue(netMgr);
             }
-            
+            return false;
+        }
+
+        object GetCurrentRoom(GkNetMgr netMgr)
+        {
             var currentRoomProp = netMgr.GetType().GetProperty("CurrentRoom");
             if (currentRoomProp != null)
             {
                 return currentRoomProp.GetValue(netMgr);
             }
-            
             return null;
         }
 
-        IDictionary GetPlayers(GkNetMgr netMgr)
-        {
-            var playersField = AccessTools.Field(netMgr.GetType(), "m_players");
-            if (playersField != null)
-            {
-                return playersField.GetValue(netMgr) as IDictionary;
-            }
-            
-            return null;
-        }
-
-        void ReportLobbyInfo(object room, IDictionary players)
+        void ReportRoomInfo(object room, GkNetMgr netMgr)
         {
             if (room == null)
             {
@@ -190,40 +163,76 @@ namespace GKFR.LobbyScanner
             }
             
             var roomName = GetRoomName(room);
-            var playerCount = players?.Count ?? 0;
+            var playerCount = GetRoomPlayerCount(room, netMgr);
+            var masterClientId = GetMasterClientId(netMgr);
             
-            string lobbyId = roomName + "_" + playerCount;
+            string lobbyId = roomName + "_" + playerCount + "_" + masterClientId;
             
             if (!seenLobbies.Contains(lobbyId))
             {
                 seenLobbies.Add(lobbyId);
                 Logger.LogInfo("=== NEW LOBBY DETECTED ===");
                 Logger.LogInfo("Room: " + roomName);
-                Logger.LogInfo("Players: " + playerCount);
-                Logger.LogInfo("Status: " + (playerCount >= 2 ? "Open" : "Waiting"));
+                Logger.LogInfo("Players: " + playerCount + "/" + GetMaxPlayers(netMgr));
+                Logger.LogInfo("Master Client ID: " + masterClientId);
                 
                 var track = GetRoomTrack(room);
                 var gameMode = GetRoomMode(room);
-                if (!string.IsNullOrEmpty(track))
-                {
-                    Logger.LogInfo("Track: " + track);
-                }
-                if (!string.IsNullOrEmpty(gameMode))
-                {
-                    Logger.LogInfo("Mode: " + gameMode);
-                }
+                if (!string.IsNullOrEmpty(track)) Logger.LogInfo("Track: " + track);
+                if (!string.IsNullOrEmpty(gameMode)) Logger.LogInfo("Mode: " + gameMode);
+                
+                Logger.LogInfo("Status: " + (playerCount >= 2 ? "Open" : "Waiting"));
                 Logger.LogInfo("========================");
             }
             else
             {
-                Logger.LogInfo("Lobby still active: " + roomName + " (" + playerCount + " players)");
+                Logger.LogInfo("Lobby active: " + roomName + " (" + playerCount + " players)");
             }
+        }
+
+        int GetRoomPlayerCount(object room, GkNetMgr netMgr)
+        {
+            var playersProp = room.GetType().GetProperty("Players");
+            if (playersProp != null)
+            {
+                var players = playersProp.GetValue(room) as ICollection;
+                return players?.Count ?? 0;
+            }
+            return 0;
+        }
+
+        int GetMaxPlayers(GkNetMgr netMgr)
+        {
+            try
+            {
+                var currentRoomProp = netMgr.GetType().GetProperty("CurrentRoom");
+                if (currentRoomProp == null) return 8;
+                var room = currentRoomProp.GetValue(netMgr);
+                if (room == null) return 8;
+                
+                var maxPlayersProp = room.GetType().GetProperty("MaxPlayers");
+                if (maxPlayersProp != null)
+                {
+                    return (int)maxPlayersProp.GetValue(room);
+                }
+                return 8;
+            }
+            catch { return 8; }
+        }
+
+        int GetMasterClientId(GkNetMgr netMgr)
+        {
+            var masterClientProp = netMgr.GetType().GetProperty("MasterClientRoomId");
+            if (masterClientProp != null)
+            {
+                return (int)masterClientProp.GetValue(netMgr);
+            }
+            return -1;
         }
 
         string GetRoomName(object room)
         {
             if (room == null) return "Unknown";
-            
             var nameProps = new[] { "RoomName", "RoomId", "Name", "Id", "m_roomName" };
             foreach (var propName in nameProps)
             {
@@ -234,14 +243,12 @@ namespace GKFR.LobbyScanner
                     if (value != null) return value.ToString();
                 }
             }
-            
             return "Unknown";
         }
 
         string GetRoomTrack(object room)
         {
             if (room == null) return "";
-            
             var trackProps = new[] { "MenuTracks", "Track", "TrackName", "CurrentTrack" };
             foreach (var propName in trackProps)
             {
@@ -252,14 +259,12 @@ namespace GKFR.LobbyScanner
                     if (value != null) return value.ToString();
                 }
             }
-            
             return "";
         }
 
         string GetRoomMode(object room)
         {
             if (room == null) return "";
-            
             var modeProps = new[] { "Mode", "GameMode", "RoomType", "m_roomType" };
             foreach (var propName in modeProps)
             {
@@ -270,41 +275,61 @@ namespace GKFR.LobbyScanner
                     if (value != null) return value.ToString();
                 }
             }
-            
             return "";
         }
 
-        void TryAutoJoin(object room, IDictionary players)
+        void TryJoinAvailableLobby(GkNetMgr netMgr)
         {
-            if (room == null) return;
+            var currentRoom = GetCurrentRoom(netMgr);
+            if (currentRoom != null) return;
             
-            int playerCount = players?.Count ?? 0;
-            
-            var netMgr = GetGkNetMgr();
-            if (netMgr == null) return;
-            
-            bool isConnected = false;
-            var isConnectedProp = netMgr.GetType().GetProperty("IsConnected");
-            if (isConnectedProp != null)
+            var stateProp = netMgr.GetType().GetProperty("State");
+            if (stateProp != null)
             {
-                isConnected = (bool)isConnectedProp.GetValue(netMgr);
-            }
-            
-            if (!isConnected)
-            {
-                Logger.LogInfo("Attempting to join lobby...");
-                var joinMethods = netMgr.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance);
-                foreach (var method in joinMethods)
+                var state = stateProp.GetValue(netMgr);
+                var stateStr = state.ToString();
+                if (stateStr.Contains("Connected") || stateStr.Contains("Joined"))
                 {
-                    if (method.Name.Contains("Join") || method.Name.Contains("Connect"))
+                    Logger.LogInfo("Attempting to join lobby...");
+                    var joinRoomMethods = netMgr.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance);
+                    foreach (var method in joinRoomMethods)
                     {
-                        Logger.LogInfo("Found join method: " + method.Name);
+                        if (method.Name.Contains("JoinRoom") || method.Name.Contains("JoinOrCreate"))
+                        {
+                            Logger.LogInfo("Found join method: " + method.Name);
+                            try
+                            {
+                                var parameters = method.GetParameters();
+                                object[] args = new object[parameters.Length];
+                                for (int i = 0; i < args.Length; i++)
+                                {
+                                    args[i] = GetDefaultValue(parameters[i].ParameterType);
+                                }
+                                method.Invoke(netMgr, args);
+                            }
+                            catch { }
+                        }
                     }
                 }
             }
-            else
+        }
+
+        object GetDefaultValue(System.Type t)
+        {
+            if (t.IsValueType) return System.Activator.CreateInstance(t);
+            return null;
+        }
+
+        void ConnectToPhoton(GkNetMgr netMgr)
+        {
+            var connectMethod = netMgr.GetType().GetMethod("Connect");
+            if (connectMethod != null)
             {
-                Logger.LogInfo("Already connected - no join needed");
+                try
+                {
+                    connectMethod.Invoke(netMgr, new object[] { 0, true });
+                }
+                catch { }
             }
         }
 
@@ -312,9 +337,5 @@ namespace GKFR.LobbyScanner
         {
             harmony?.UnpatchSelf();
         }
-    }
-    
-    static class LobbyScannerPatches
-    {
     }
 }

@@ -1,0 +1,11 @@
+# GKFR Conflict Checker
+
+Check for keybinding and mod conflicts.
+
+## Features
+- Detects duplicate keybindings across mods
+- Reports mod compatibility issues
+- Console output for conflict details
+
+## Controls
+- F12: Toggle conflict checker on/off

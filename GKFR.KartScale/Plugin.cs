@@ -6,10 +6,6 @@ using UnityEngine;
 
 namespace GKFR.KartScale
 {
-    // Grow/shrink your kart + hitbox
-    //
-    //   NUMPAD +  / NUMPAD -   increase/decrease kart scale
-    //
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
@@ -52,7 +48,6 @@ namespace GKFR.KartScale
             maxScale = Config.Bind("Scale", "MaxScale", 2.0f, "Maximum scale");
 
             harmony = new Harmony(PluginGuid);
-            harmony.PatchAll(typeof(ScalePatches));
             
             Logger.LogInfo("Tera GKFR Kart Scale loaded. Use keypad +/- to adjust scale.");
         }
@@ -64,102 +59,86 @@ namespace GKFR.KartScale
             if (Input.GetKeyDown(scaleUpKey.Value))
             {
                 currentScale = Mathf.Min(currentScale + scaleStep.Value, maxScale.Value);
-                ScalePatches.SetCurrentScale(currentScale);
+                ScaleCurrentKart(currentScale);
                 Logger.LogInfo("Kart scale: " + currentScale.ToString("F2"));
             }
             
             if (Input.GetKeyDown(scaleDownKey.Value))
             {
                 currentScale = Mathf.Max(currentScale - scaleStep.Value, minScale.Value);
-                ScalePatches.SetCurrentScale(currentScale);
+                ScaleCurrentKart(currentScale);
                 Logger.LogInfo("Kart scale: " + currentScale.ToString("F2"));
+            }
+        }
+
+        void ScaleCurrentKart(float scale)
+        {
+            try
+            {
+                var gm = Singleton<GameManager>.Instance;
+                if (gm == null || gm.GameMode == null)
+                {
+                    Logger.LogWarning("GameMode not found");
+                    return;
+                }
+
+                Kart kart = null;
+                foreach (var pair in gm.GameMode.Drivers)
+                {
+                    Driver d = pair.Value;
+                    if (d != null && d.Kart != null && d.IsHuman && d.IsLocal)
+                    {
+                        kart = d.Kart;
+                        break;
+                    }
+                }
+                
+                if (kart == null)
+                {
+                    Logger.LogWarning("No local human kart found");
+                    return;
+                }
+
+                // Scale the transform
+                if (kart.transform != null)
+                {
+                    kart.transform.localScale = new Vector3(scale, scale, scale);
+                }
+                
+                // Scale the collider (hitbox)
+                var capsuleCollider = kart.GetComponent<CapsuleCollider>();
+                if (capsuleCollider != null)
+                {
+                    capsuleCollider.radius = capsuleCollider.radius * scale;
+                    capsuleCollider.height = capsuleCollider.height * scale;
+                }
+                
+                var sphereCollider = kart.GetComponent<SphereCollider>();
+                if (sphereCollider != null)
+                {
+                    sphereCollider.radius = sphereCollider.radius * scale;
+                }
+                
+                var boxCollider = kart.GetComponent<BoxCollider>();
+                if (boxCollider != null)
+                {
+                    boxCollider.size = boxCollider.size * scale;
+                }
+            }
+            catch (System.Exception e)
+            {
+                Logger.LogError("Error scaling kart: " + e.Message);
             }
         }
 
         void OnDisable()
         {
-            ScalePatches.ResetScale();
+            ScaleCurrentKart(1.0f);
         }
         
         void OnDestroy()
         {
             harmony?.UnpatchSelf();
-        }
-    }
-    
-    static class ScalePatches
-    {
-        private static float currentScale = 1.0f;
-        private static bool isScaling = false;
-        
-        public static void SetCurrentScale(float scale)
-        {
-            currentScale = scale;
-            isScaling = true;
-        }
-        
-        public static void ResetScale()
-        {
-            currentScale = 1.0f;
-            isScaling = false;
-        }
-        
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(Kart), "Awake")]
-        static void ScaleKartTransform(Kart __instance)
-        {
-            if (!Plugin.Instance.Enabled || !isScaling)
-                return;
-                
-            try
-            {
-                if (__instance.transform != null)
-                {
-                    __instance.transform.localScale = new Vector3(currentScale, currentScale, currentScale);
-                    Plugin.Logger.LogInfo($"Scaled kart transform to {currentScale}");
-                }
-            }
-            catch (System.Exception e)
-            {
-                Plugin.Logger.LogError($"Error scaling kart transform: {e.Message}");
-            }
-        }
-        
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(Kart), "Start")]
-        static void ScaleKartCollider(Kart __instance)
-        {
-            if (!Plugin.Instance.Enabled || !isScaling)
-                return;
-                
-            try
-            {
-                var colliders = __instance.GetComponents<Collider>();
-                foreach (var collider in colliders)
-                {
-                    if (collider == null) continue;
-                    
-                    if (collider is CapsuleCollider capsule)
-                    {
-                        capsule.radius = capsule.radius * currentScale;
-                        capsule.height = capsule.height * currentScale;
-                    }
-                    else if (collider is SphereCollider sphere)
-                    {
-                        sphere.radius = sphere.radius * currentScale;
-                    }
-                    else if (collider is BoxCollider box)
-                    {
-                        box.size = box.size * currentScale;
-                    }
-                }
-                
-                Plugin.Logger.LogInfo($"Scaled kart colliders to {currentScale}");
-            }
-            catch (System.Exception e)
-            {
-                Plugin.Logger.LogError($"Error scaling kart colliders: {e.Message}");
-            }
         }
     }
 }

@@ -10,7 +10,6 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
    - Optional in-game plugin manager window
    - F1 toggles mod loader window
    - View and toggle all installed plugins
-   - Works independently without requiring other mod loader
 
 2. **NoAI Mod**
    - Stops CPU karts from spawning in single-player and multiplayer
@@ -88,8 +87,8 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
 
 16. **Debug Item Spawner Mod**
     - Press number keys (1-9) to give yourself items
-    - 1: pie, 2: boost, 3: UFO, 4: banana, 5: shell
-    - 6: mushroom, 7: lightning, 8: star, 9: flower
+    - GKFR items: Pie, AutoLockPie, Spring, Lasagna, Diamond, UFO, Nap, Parfume, Magic
+    - F5 key also works to toggle
 
 17. **Practice Mode Mod**
     - No countdown, no lap limit, instant-respawn toggle
@@ -107,6 +106,38 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
 20. **Telemetry HUD Mod**
     - Speed, boost level, drift charge, gear, slipstream overlay
     - F3 toggles telemetry HUD on/off
+
+### New Mods
+
+21. **Lobby Scanner Mod**
+    - Scans servers for available lobbies
+    - F9 toggle scanner, F10 manual scan
+    - Auto-join available lobbies (configurable)
+
+22. **Speedometer Mod**
+    - Shows current kart speed in km/h
+    - F6 toggle speedometer on/off
+    - Configurable units (km/h, mph)
+
+23. **Lap Timer Mod**
+    - Records and displays lap times
+    - F7 toggle lap timer on/off
+    - Shows current, best lap times
+
+24. **Camera Modes Mod**
+    - Switch between different camera modes
+    - F8 toggle camera modes
+    - Available modes: Third-person, First-person, Follow, Static
+
+25. **Item Preview Mod**
+    - Preview items in the menu before race
+    - F9 toggle item preview
+    - Shows what items are in your inventory
+
+26. **Conflict Checker Mod**
+    - Check for keybinding and mod conflicts
+    - F12 toggle conflict checker
+    - Reports conflicts in the console
 
 ## Installation
 
@@ -136,6 +167,12 @@ Each mod has its own configuration file in BepInEx/config/:
 - com.gkfr.kartscale.cfg
 - com.gkfr.telemetryhud.cfg
 - gkfr.singleplayermultiplayer.cfg
+- gkfr.lobbyscanner.cfg
+- gkfr.speedometer.cfg
+- gkfr.laptimer.cfg
+- gkfr.cameramodes.cfg
+- gkfr.itempreview.cfg
+- gkfr.conflictchecker.cfg
 
 ## Keybindings Summary
 
@@ -146,16 +183,29 @@ Each mod has its own configuration file in BepInEx/config/:
 | F3 | Lap Times / Telemetry HUD toggle |
 | F4 | Practice Mode / Item Multiplier toggle |
 | F5 | Godmode toggle |
-| F6 | NoAI / No Items / All Jon toggle |
+| F6 | NoAI / No Items / Speedometer toggle |
 | F7 | MaxAI / Item Probability / Checkpoint Teleporter (start) |
-| F8 | Checkpoint Teleporter (last) / Noclip toggle |
-| F9 | Checkpoint Teleporter (next) / Wireframe toggle |
+| F8 | Checkpoint Teleporter (last) / Noclip toggle / Camera Modes |
+| F9 | Checkpoint Teleporter (next) / Wireframe toggle / Lobby Scanner / Item Preview |
 | F10 | Ghost Replay toggle / Wireframe mode cycle |
 | F11 | Noclip first-person toggle / Ghost Replay recording |
-| F12 | FOV toggle / Wireframe solid colour |
+| F12 | FOV toggle / Wireframe solid colour / Conflict Checker |
 
 ## Notes
 - Some mods may conflict with each other (see Keybinding Conflicts section)
 - Test each mod individually before combining
 - Configuration changes may require restart or runtime toggle
 - See individual HOW_TO_USE.txt files for more details
+
+## GKFR Item Types
+
+GKFR uses different item names than other kart games:
+- 1: Pie (mushroom)
+- 2: AutoLockPie
+- 3: Spring
+- 4: Lasagna (banana)
+- 5: Diamond
+- 6: UFO
+- 7: Nap (milkshake)
+- 8: Parfume
+- 9: Magic (star)

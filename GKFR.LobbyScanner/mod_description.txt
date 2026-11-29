@@ -1,0 +1,20 @@
+# GKFR Lobby Scanner
+
+Scans servers for available lobbies and reports new ones.
+
+## Features
+- Infinite scanning loop for all servers
+- Reports new lobbies (open, in progress, closed)
+- Auto-join available lobbies
+- Configurable scan interval
+- Filter by player count, track, mode
+
+## Controls
+- F9: Toggle scanner on/off
+- F10: Manual scan
+
+## Configuration
+- Scan Interval: Time between automatic scans (default: 5 seconds)
+- Auto Join: Enable/disable automatic lobby joining
+- Min Players: Minimum players required to join
+- Max Players: Maximum players allowed in lobby

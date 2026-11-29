@@ -1,0 +1,15 @@
+# GKFR Speedometer
+
+Shows current kart speed in km/h.
+
+## Features
+- Real-time speed display
+- Configurable units (km/h and mph)
+- Smooth updates
+
+## Controls
+- F6: Toggle speedometer on/off
+
+## Configuration
+- Show KM/H: Display speed in kilometers per hour
+- Show MPH: Display speed in miles per hour

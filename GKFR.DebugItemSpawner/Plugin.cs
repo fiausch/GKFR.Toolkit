@@ -3,18 +3,11 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
-
+using System;
 using System.Linq;
+
 namespace GKFR.DebugItemSpawner
 {
-    // Press a number key to give yourself any item via KartBonusMgr.DoSetItem
-    //
-    //   1-9  give item (GKFR items: Pie, AutoLockPie, Spring, Lasagna, Diamond, UFO, Nap, Parfume, Magic)
-    //
-    // Item types in GKFR (GKFR doesn't have "bananas" or "shells" - those are KartRider items):
-    // 1 = Pie, 2 = AutoLockPie, 3 = Spring, 4 = Lasagna, 5 = Diamond
-    // 6 = UFO, 7 = Nap, 8 = Parfume, 9 = Magic
-    //
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
@@ -35,17 +28,17 @@ namespace GKFR.DebugItemSpawner
         ConfigEntry<KeyCode> item7Key;
         ConfigEntry<KeyCode> item8Key;
         ConfigEntry<KeyCode> item9Key;
+        ConfigEntry<KeyCode> allItemsKey;
+        ConfigEntry<KeyCode> resetItemsKey;
         
         Harmony harmony;
         
         public string Id => PluginGuid;
         public string DisplayName => "Debug Item Spawner";
-        public string Description => "Press number keys 1-9 to spawn GKFR items (Pie, AutoLockPie, Spring, etc.)";
+        public string Description => "Press number keys 1-9 to spawn GKFR items. Bypasses all item checks.";
 
-        // GKFR item mapping - GKFR doesn't have "bananas" or "shells", these are KartRider items
-        // GKFR items: Pie, AutoLockPie, Spring, Lasagna, Diamond, UFO, Nap, Parfume, Magic
         private static readonly string[] ITEM_NAMES = {
-            "Unknown", "Pie", "AutoLockPie", "Spring", "Lasagna", "Diamond", "UFO", "Nap", "Parfume", "Magic"
+            "None", "Pie", "AutoLockPie", "Spring", "Lasagna", "Diamond", "UFO", "Nap", "Parfume", "Magic"
         };
         
         public bool Enabled
@@ -68,13 +61,14 @@ namespace GKFR.DebugItemSpawner
             item7Key = Config.Bind("Items", "Item7Key", KeyCode.Alpha7, "Key to give item 7 (Nap)");
             item8Key = Config.Bind("Items", "Item8Key", KeyCode.Alpha8, "Key to give item 8 (Parfume)");
             item9Key = Config.Bind("Items", "Item9Key", KeyCode.Alpha9, "Key to give item 9 (Magic)");
+            allItemsKey = Config.Bind("Items", "AllItemsKey", KeyCode.Keypad0, "Key to give all items");
+            resetItemsKey = Config.Bind("Items", "ResetItemsKey", KeyCode.R, "Key to reset all items");
 
             harmony = new Harmony(PluginGuid);
-            harmony.PatchAll(typeof(ItemSpawnerPatches));
             
             Logger.LogInfo("Tera GKFR Debug Item Spawner loaded.");
             Logger.LogInfo("Item 1-9: " + string.Join(", ", ITEM_NAMES.Skip(1).Take(9).ToArray()));
-            Logger.LogInfo("Note: GKFR items are Pie, AutoLockPie, Spring, Lasagna, Diamond, UFO, Nap, Parfume, Magic (NOT bananas/shells)");
+            Logger.LogInfo("Item 0: Give all items. R: Reset all items.");
         }
 
         void Update()
@@ -90,180 +84,121 @@ namespace GKFR.DebugItemSpawner
             if (Input.GetKeyDown(item7Key.Value)) GiveItem(7);
             if (Input.GetKeyDown(item8Key.Value)) GiveItem(8);
             if (Input.GetKeyDown(item9Key.Value)) GiveItem(9);
+            if (Input.GetKeyDown(allItemsKey.Value)) GiveAllItems();
+            if (Input.GetKeyDown(resetItemsKey.Value)) ResetItems();
         }
 
         void GiveItem(int itemType)
         {
-            var gameMode = Singleton<GameManager>.Instance.GameMode;
-            if (gameMode == null) return;
-
-            // Get the first human driver (usually player)
-            Driver targetDriver = null;
-            foreach (var driver in gameMode.Drivers.Values)
-            {
-                if (driver != null && driver.IsHuman)
-                {
-                    targetDriver = driver;
-                    break;
-                }
-            }
-            
-            if (targetDriver == null || targetDriver.Kart == null)
-            {
-                Logger.LogError("No human driver or kart found!");
-                return;
-            }
-
             try
             {
-                var kartBonusMgr = targetDriver.Kart.GetComponent<KartBonusMgr>();
-                if (kartBonusMgr != null)
+                var kartBonusMgr = GetKartBonusMgr();
+                if (kartBonusMgr == null) { Logger.LogError("KartBonusMgr not found!"); return; }
+
+                if (SetItemDirectly(kartBonusMgr, itemType))
                 {
                     Logger.LogInfo($"Gave item {itemType} ({ITEM_NAMES[itemType]}) to player kart");
-                    ItemSpawnerPatches.GiveItemInternal(kartBonusMgr, itemType);
                 }
                 else
                 {
-                    Logger.LogError("KartBonusMgr not found on kart!");
+                    Logger.LogWarning("Could not set item - no empty slot found");
                 }
             }
-            catch (System.Exception e)
-            {
-                Logger.LogError("Error giving item: " + e.Message);
-                Logger.LogError("Stack trace: " + e.StackTrace);
-            }
+            catch (System.Exception e) { Logger.LogError("Error giving item: " + e.Message); }
         }
 
-        void OnDisable()
+        void GiveAllItems()
         {
-            harmony?.UnpatchSelf();
-        }
-    }
-    
-    static class ItemSpawnerPatches
-    {
-        private static Plugin plugin => Plugin.Instance;
-        
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(KartBonusMgr), "DoSetItem")]
-        static bool GiveItemPrefix(KartBonusMgr __instance, int driverId, byte byteItem, bool needToWaitAnim, int iQuantity, int byPassSlot)
-        {
-            if (plugin == null || !plugin.Enabled)
-                return true;
-            
-            // Patch the method and give the item directly
             try
             {
-                // Get the m_ItemTab field
+                var kartBonusMgr = GetKartBonusMgr();
+                if (kartBonusMgr == null) { Logger.LogError("KartBonusMgr not found!"); return; }
+                for (int i = 1; i <= 9; i++) SetItemDirectly(kartBonusMgr, i);
+                Logger.LogInfo("Gave all items to player kart");
+            }
+            catch (System.Exception e) { Logger.LogError("Error giving all items: " + e.Message); }
+        }
+
+        void ResetItems()
+        {
+            try
+            {
+                var kartBonusMgr = GetKartBonusMgr();
+                if (kartBonusMgr == null) { Logger.LogError("KartBonusMgr not found!"); return; }
+
                 var itemTabField = AccessTools.Field(typeof(KartBonusMgr), "m_ItemTab");
-                if (itemTabField == null)
-                {
-                    Plugin.Logger?.LogWarning("Could not find m_ItemTab field");
-                    return true;
-                }
+                if (itemTabField == null) { Logger.LogError("Could not find m_ItemTab field"); return; }
 
-                var itemTab = itemTabField.GetValue(__instance);
-                if (itemTab == null)
-                {
-                    Plugin.Logger?.LogWarning("itemTab is null");
-                    return true;
-                }
+                var itemTab = itemTabField.GetValue(kartBonusMgr) as Array;
+                if (itemTab == null) { Logger.LogError("itemTab is null or not an array"); return; }
 
-                // Handle as array
-                var itemArray = itemTab as System.Array;
-                if (itemArray == null)
+                for (int i = 0; i < itemTab.Length; i++)
                 {
-                    Plugin.Logger?.LogWarning("itemTab is not an array");
-                    return true;
-                }
-
-                // Find an empty or modifiable slot and set the item
-                for (int i = 0; i < itemArray.Length; i++)
-                {
-                    var kartBonus = itemArray.GetValue(i);
+                    var kartBonus = itemTab.GetValue(i);
                     if (kartBonus != null)
                     {
-                        // Get the current quantity field
+                        var itemField = AccessTools.Field(kartBonus.GetType(), "m_eItem");
+                        if (itemField != null) itemField.SetValue(kartBonus, 0);
                         var quantityField = AccessTools.Field(kartBonus.GetType(), "m_iQuantity");
-                        if (quantityField != null)
-                        {
-                            int currentQuantity = (int)quantityField.GetValue(kartBonus);
-                            if (currentQuantity <= 0)
-                            {
-                                // Set the item type
-                                var byteItemField = AccessTools.Field(kartBonus.GetType(), "m_byteItem");
-                                if (byteItemField != null)
-                                {
-                                    byteItemField.SetValue(kartBonus, byteItem);
-                                }
-                                
-                                // Set quantity to 1
-                                quantityField.SetValue(kartBonus, 1);
-                                
-                                Plugin.Logger?.LogInfo($"Set item {byteItem} in slot {i}");
-                                return false; // Skip original method
-                            }
-                        }
+                        if (quantityField != null) quantityField.SetValue(kartBonus, 0);
                     }
                 }
-                
-                // If no empty slot found, try the first slot
-                if (itemArray.Length > 0)
-                {
-                    var kartBonus = itemArray.GetValue(0);
-                    if (kartBonus != null)
-                    {
-                        var quantityField = AccessTools.Field(kartBonus.GetType(), "m_iQuantity");
-                        if (quantityField != null)
-                        {
-                            quantityField.SetValue(kartBonus, 1);
-                        }
-                        
-                        var byteItemField = AccessTools.Field(kartBonus.GetType(), "m_byteItem");
-                        if (byteItemField != null)
-                        {
-                            byteItemField.SetValue(kartBonus, byteItem);
-                        }
-                        
-                        Plugin.Logger?.LogInfo($"Overwrote item slot 0 with item {byteItem}");
-                        return false; // Skip original method
-                    }
-                }
+                Logger.LogInfo("Reset all item slots");
             }
-            catch (System.Exception e)
-            {
-                Plugin.Logger?.LogError("Error in GiveItemPrefix: " + e.Message);
-                Plugin.Logger?.LogError("Stack trace: " + e.StackTrace);
-            }
-            
-            return true; // Fall back to original method
+            catch (System.Exception e) { Logger.LogError("Error resetting items: " + e.Message); }
         }
-        
-        public static void GiveItemInternal(KartBonusMgr kartBonusMgr, int itemType)
+
+        KartBonusMgr GetKartBonusMgr()
         {
-            if (kartBonusMgr == null) return;
+            var gm = Singleton<GameManager>.Instance;
+            if (gm == null || gm.GameMode == null) return null;
             
+            foreach (var pair in gm.GameMode.Drivers)
+            {
+                Driver d = pair.Value;
+                if (d != null && d.Kart != null && d.IsHuman && d.IsLocal)
+                {
+                    return d.Kart.GetComponent<KartBonusMgr>();
+                }
+            }
+            return null;
+        }
+
+        bool SetItemDirectly(KartBonusMgr kartBonusMgr, int itemType)
+        {
             try
             {
-                // Call DoSetItem directly with the item type
-                var doSetItemMethod = AccessTools.Method(typeof(KartBonusMgr), "DoSetItem");
-                if (doSetItemMethod != null)
+                var itemTabField = AccessTools.Field(typeof(KartBonusMgr), "m_ItemTab");
+                if (itemTabField == null) { Logger.LogError("Could not find m_ItemTab field"); return false; }
+
+                var itemTab = itemTabField.GetValue(kartBonusMgr) as Array;
+                if (itemTab == null) { Logger.LogError("itemTab is null or not an array"); return false; }
+
+                for (int i = 0; i < itemTab.Length; i++)
                 {
-                    // Get the current player ID
-                    var driverId = 0; // Usually player is driver 0
-                    doSetItemMethod.Invoke(kartBonusMgr, new object[] { driverId, (byte)itemType, false, 1, 0 });
-                    Plugin.Logger?.LogInfo($"Successfully called DoSetItem with item {itemType}");
+                    var kartBonus = itemTab.GetValue(i);
+                    if (kartBonus != null)
+                    {
+                        var itemField = AccessTools.Field(kartBonus.GetType(), "m_eItem");
+                        if (itemField == null) continue;
+                        var currentItem = itemField.GetValue(kartBonus);
+                        if (currentItem == null) continue;
+                        int currentItemType = Convert.ToInt32(currentItem);
+                        if (currentItemType == 0)
+                        {
+                            itemField.SetValue(kartBonus, (int)(BonusCategory)itemType);
+                            var quantityField = AccessTools.Field(kartBonus.GetType(), "m_iQuantity");
+                            if (quantityField != null) quantityField.SetValue(kartBonus, 1);
+                            Logger.LogInfo($"Set item {itemType} ({ITEM_NAMES[itemType]}) in slot {i}");
+                            return true;
+                        }
+                    }
                 }
-                else
-                {
-                    Plugin.Logger?.LogError("DoSetItem method not found!");
-                }
+                return false;
             }
-            catch (System.Exception e)
-            {
-                Plugin.Logger?.LogError("Error in GiveItemInternal: " + e.Message);
-                Plugin.Logger?.LogError("Stack trace: " + e.StackTrace);
-            }
+            catch (System.Exception e) { Logger.LogError("Error setting item directly: " + e.Message); return false; }
         }
+
+        void OnDisable() { harmony?.UnpatchSelf(); }
     }
 }

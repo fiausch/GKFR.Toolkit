@@ -18,7 +18,7 @@ namespace GKFR.ItemProbability
         internal static new ManualLogSource Logger;
         Harmony harmony;
         ConfigEntry<bool> enabledEntry;
-        ConfigEntry<KeyCode> toggleKey;
+        ConfigEntry<KeyCode> toggleKey = null;
 
         // UI variables
         Rect windowRect = new Rect(20f, 20f, 600f, 700f);
@@ -56,7 +56,7 @@ namespace GKFR.ItemProbability
 
         void Update()
         {
-            if (Input.GetKeyDown(toggleKey.Value))
+            if (toggleKey != null && Input.GetKeyDown(toggleKey.Value))
             {
                 showWindow = !showWindow;
             }
