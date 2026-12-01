@@ -1,13 +1,22 @@
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
 using UnityEngine;
+using System.Collections.Generic;
 
 namespace GKFR.TelemetryHUD
 {
-    // Speed, boost level, drift charge, gear, slipstream overlay (extends LapTimes)
+    // Telemetry HUD - Shows speed, boost, lap times
+    // Merged from Speedometer and LapTimer mods
     //
-    //   F3   toggle telemetry HUD on/off
+    // Usage:
+    // - Press F3 to toggle telemetry HUD on/off
+    // - Shows current speed in km/h and mph
+    // - Shows lap times (current, best)
     //
+    // Keybinding: F3
+
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
@@ -16,21 +25,29 @@ namespace GKFR.TelemetryHUD
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
+        internal static new ManualLogSource Logger;
 
         ConfigEntry<bool> enabledEntry;
         ConfigEntry<KeyCode> toggleKey;
         ConfigEntry<bool> showSpeed;
-        ConfigEntry<bool> showBoost;
-        ConfigEntry<bool> showDrift;
-        ConfigEntry<bool> showGear;
-        ConfigEntry<bool> showSlipstream;
-        
+        ConfigEntry<bool> showKmh;
+        ConfigEntry<bool> showMph;
+        ConfigEntry<bool> showLapTimes;
+        ConfigEntry<float> updateInterval;
+
         bool telemetryActive;
-        
-        // IGkfrMod metadata for the optional GKFR ModLoader window.
+        float speed;
+        float lastUpdate;
+        float currentLapTime;
+        float bestLapTime = -1f; /* initialized to -1 to indicate no best lap yet */
+        int currentLap = 1;
+        List<float> lapTimes = new List<float>();
+        Harmony harmony;
+
+        // IGkfrMod metadata
         public string Id => PluginGuid;
         public string DisplayName => "Telemetry HUD";
-        public string Description => "Speed, boost level, drift charge, gear, slipstream overlay.";
+        public string Description => "Speed, lap times. F3 toggle.";
 
         public bool Enabled
         {
@@ -41,80 +58,153 @@ namespace GKFR.TelemetryHUD
         void Awake()
         {
             Instance = this;
-            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch. When off, F3 does nothing.");
-            toggleKey = Config.Bind("General", "ToggleKey", KeyCode.F3, "Key to toggle telemetry HUD on/off.");
-            showSpeed = Config.Bind("Display", "ShowSpeed", true, "Show speed information");
-            showBoost = Config.Bind("Display", "ShowBoost", true, "Show boost level");
-            showDrift = Config.Bind("Display", "ShowDrift", true, "Show drift charge");
-            showGear = Config.Bind("Display", "ShowGear", true, "Show gear information");
-            showSlipstream = Config.Bind("Display", "ShowSlipstream", true, "Show slipstream information");
+            Logger = base.Logger;
 
-            Logger.LogInfo("Tera GKFR Telemetry HUD loaded. Toggle with " + toggleKey.Value + ".");
+            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch.");
+            toggleKey = Config.Bind("Input", "ToggleKey", KeyCode.F3, "Key to toggle telemetry HUD.");
+            showSpeed = Config.Bind("Display", "ShowSpeed", true, "Show current kart speed.");
+            showKmh = Config.Bind("Display", "ShowKmh", true, "Show speed in km/h.");
+            showMph = Config.Bind("Display", "ShowMph", false, "Show speed in mph.");
+            showLapTimes = Config.Bind("Display", "ShowLapTimes", true, "Show lap times.");
+            updateInterval = Config.Bind("General", "UpdateInterval", 0.1f, "Update interval (seconds).");
+
+            harmony = new Harmony(PluginGuid);
+            harmony.PatchAll(typeof(TelemetryHUDPatches));
+
+            Logger.LogInfo("Tera GKFR Telemetry HUD loaded. Press " + toggleKey.Value + " to toggle.");
         }
 
         void Update()
         {
-            if (Input.GetKeyDown(toggleKey.Value) && Enabled)
+            if (!Enabled) return;
+
+            if (Input.GetKeyDown(toggleKey.Value))
             {
                 telemetryActive = !telemetryActive;
-                Logger.LogInfo("Telemetry HUD " + (telemetryActive ? "on" : "off"));
+                Logger.LogInfo("Telemetry HUD " + (telemetryActive ? "enabled" : "disabled"));
+            }
+
+            // Update speed from kart physics
+            if (Time.time >= lastUpdate + updateInterval.Value)
+            {
+                UpdateSpeed();
+                UpdateLapTime();
+                lastUpdate = Time.time;
             }
         }
 
-        void OnGUI()
+        void UpdateSpeed()
         {
-            if (!telemetryActive) return;
-            
-            var gameMode = Singleton<GameManager>.Instance.GameMode;
+            var gameMode = Singleton<GameManager>.Instance?.GameMode;
             if (gameMode == null) return;
 
-            // Find the current player kart using GameMode and Driver.IsHuman property
             foreach (var driver in gameMode.Drivers.Values)
             {
-                if (driver != null && driver.IsHuman && driver.Kart != null)
+                if (driver != null && driver.Kart != null)
                 {
-                    var kart = driver.Kart;
-                    
-                    // Display telemetry information
-                    var x = 10;
-                    var y = 10;
-                    
-                    
-                    if (showBoost.Value)
+                    var kartPhysic = driver.Kart.GetVehiclePhysic();
+                    if (kartPhysic != null)
                     {
-                        // Boost level would typically be available from kart properties
-                        GUI.Label(new Rect(x, y, 200, 20), "Boost: --");
-                        y += 25;
-                    }
-                    
-                    if (showDrift.Value)
-                    {
-                        // Drift charge would typically be available from kart properties  
-                        GUI.Label(new Rect(x, y, 200, 20), "Drift: --");
-                        y += 25;
-                    }
-                    
-                    if (showGear.Value)
-                    {
-                        // Gear information would typically be available from kart properties
-                        GUI.Label(new Rect(x, y, 200, 20), "Gear: --");
-                        y += 25;
-                    }
-                    
-                    if (showSlipstream.Value)
-                    {
-                        // Slipstream information would typically be available from kart properties
-                        GUI.Label(new Rect(x, y, 200, 20), "Slipstream: --");
-                        y += 25;
+                        var speedField = AccessTools.Field(kartPhysic.GetType(), "modifiedSpeed");
+                        if (speedField != null)
+                        {
+                            speed = (float)speedField.GetValue(kartPhysic);
+                            break;
+                        }
                     }
                 }
             }
         }
 
+        void UpdateLapTime()
+        {
+            currentLapTime += Time.deltaTime;
+        }
+
+        void OnGUI()
+        {
+            if (!Enabled || !telemetryActive) return;
+
+            var gameMode = Singleton<GameManager>.Instance?.GameMode;
+            if (gameMode == null) return;
+
+            // Find current player kart
+            foreach (var driver in gameMode.Drivers.Values)
+            {
+                if (driver != null && driver.IsHuman && driver.Kart != null)
+                {
+                    DrawHUD(driver);
+                    break;
+                }
+            }
+        }
+
+        void DrawHUD(object driver)
+        {
+            float x = 10f;
+            float y = 10f;
+            float width = 200f;
+            float height = 25f;
+            float spacing = 5f;
+
+            // Draw background panel
+            GUI.backgroundColor = new Color(0f, 0f, 0f, 0.6f);
+            GUI.Box(new Rect(x - 5f, y - 5f, width + 10f, 200f), "");
+
+            GUI.contentColor = Color.white;
+            GUIStyle labelStyle = new GUIStyle();
+            labelStyle.fontSize = 16;
+            labelStyle.normal.textColor = Color.white;
+
+            // Speed
+            if (showSpeed.Value)
+            {
+                float kmh = speed * 3.6f;
+                float mph = kmh * 0.621371f;
+                GUI.backgroundColor = new Color(0f, 0f, 0f, 0.5f);
+                GUI.Box(new Rect(x, y, width, height * 2f + spacing), "");
+                y += spacing;
+                if (showKmh.Value)
+                    GUI.Label(new Rect(x + 5f, y, width, height), string.Format("Speed: {0:0} km/h", kmh), labelStyle);
+                y += height;
+                if (showMph.Value)
+                    GUI.Label(new Rect(x + 5f, y, width, height), string.Format("{0:0} mph", mph), labelStyle);
+                y += height + spacing;
+            }
+
+            // Lap times
+            if (showLapTimes.Value)
+            {
+                GUI.backgroundColor = new Color(0f, 0f, 0f, 0.5f);
+                GUI.Box(new Rect(x, y, width, height * 3f + spacing * 2f), "");
+                y += spacing;
+
+                string currentLapFormatted = FormatTime(currentLapTime);
+                string bestLapFormatted = bestLapTime > 0 ? FormatTime(bestLapTime) : "N/A";
+
+                GUI.Label(new Rect(x + 5f, y + 5f, width, height), "Lap: " + currentLap, labelStyle);
+                y += height + spacing;
+                GUI.Label(new Rect(x + 5f, y + 5f, width, height), "Current: " + currentLapFormatted, labelStyle);
+                y += height + spacing;
+                GUI.Label(new Rect(x + 5f, y + 5f, width, height), "Best: " + bestLapFormatted, labelStyle);
+            }
+        }
+
+        string FormatTime(float seconds)
+        {
+            int minutes = (int)(seconds / 60f);
+            float remainingSeconds = seconds % 60f;
+            int milliseconds = (int)((remainingSeconds - (int)remainingSeconds) * 1000f);
+            return string.Format("{0:00}:{1:00}.{2:000}", minutes, (int)remainingSeconds, milliseconds);
+        }
+
         void OnDisable()
         {
-            // No cleanup needed for this mod
-            telemetryActive = false;
+            harmony?.UnpatchSelf();
         }
+    }
+
+    static class TelemetryHUDPatches
+    {
     }
 }

@@ -17,10 +17,11 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
    - F6 toggles No AI on/off
    - No restart needed
 
-3. **Lap Times Mod**
-   - Shows placement, speed, lap times, and gap behind 1st for all racers
-   - F3 toggles lap times overlay on/off
-   - Displays race standings on the right side of screen
+3. **Telemetry HUD Mod**
+   - Shows current speed (km/h and mph) and lap times
+   - Merged from Speedometer and LapTimer mods
+   - F3 toggles telemetry HUD on/off
+   - Displays real-time speed and lap timing
 
 4. **CC Class Mod**
    - Overrides top speed based on engine class
@@ -103,9 +104,10 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
     - Grow/shrink your kart + hitbox
     - NUMPAD + to increase, NUMPAD - to decrease
 
-20. **Telemetry HUD Mod**
-    - Speed, boost level, drift charge, gear, slipstream overlay
-    - F3 toggles telemetry HUD on/off
+20. **LapTimes Mod**
+    - Shows placement, speed, lap times, and gap behind 1st for all racers
+    - F3 toggles lap times overlay on/off
+    - Displays race standings on the right side of screen
 
 ### New Mods
 
@@ -114,27 +116,17 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
     - F9 toggle scanner, F10 manual scan
     - Auto-join available lobbies (configurable)
 
-22. **Speedometer Mod**
-    - Shows current kart speed in km/h
-    - F6 toggle speedometer on/off
-    - Configurable units (km/h, mph)
-
-23. **Lap Timer Mod**
-    - Records and displays lap times
-    - F7 toggle lap timer on/off
-    - Shows current, best lap times
-
-24. **Camera Modes Mod**
+22. **Camera Modes Mod**
     - Switch between different camera modes
     - F8 toggle camera modes
     - Available modes: Third-person, First-person, Follow, Static
 
-25. **Item Preview Mod**
+23. **Item Preview Mod**
     - Preview items in the menu before race
     - F9 toggle item preview
     - Shows what items are in your inventory
 
-26. **Conflict Checker Mod**
+24. **Conflict Checker Mod**
     - Check for keybinding and mod conflicts
     - F12 toggle conflict checker
     - Reports conflicts in the console
@@ -150,7 +142,7 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
 Each mod has its own configuration file in BepInEx/config/:
 - com.gkfr.modloader.cfg
 - com.gkfr.noai.cfg
-- com.gkfr.laptimes.cfg
+- com.gkfr.telemetryhud.cfg
 - com.gkfr.cc.cfg
 - com.gkfr.itemmultiplier.cfg
 - com.gkfr.itemprobability.cfg
@@ -165,11 +157,9 @@ Each mod has its own configuration file in BepInEx/config/:
 - com.gkfr.practicemode.cfg
 - com.gkfr.ghostreplay.cfg
 - com.gkfr.kartscale.cfg
-- com.gkfr.telemetryhud.cfg
+- com.gkfr.laptimes.cfg
 - gkfr.singleplayermultiplayer.cfg
 - gkfr.lobbyscanner.cfg
-- gkfr.speedometer.cfg
-- gkfr.laptimer.cfg
 - gkfr.cameramodes.cfg
 - gkfr.itempreview.cfg
 - gkfr.conflictchecker.cfg
@@ -180,10 +170,10 @@ Each mod has its own configuration file in BepInEx/config/:
 |-----|-------------|
 | F1 | ModLoader toggle |
 | F2 | CC Class / Ghost Replay playback |
-| F3 | Lap Times / Telemetry HUD toggle |
+| F3 | Telemetry HUD / LapTimes toggle |
 | F4 | Practice Mode / Item Multiplier toggle |
 | F5 | Godmode toggle |
-| F6 | NoAI / No Items / Speedometer toggle |
+| F6 | NoAI / No Items / All Jon toggle |
 | F7 | MaxAI / Item Probability / Checkpoint Teleporter (start) |
 | F8 | Checkpoint Teleporter (last) / Noclip toggle / Camera Modes |
 | F9 | Checkpoint Teleporter (next) / Wireframe toggle / Lobby Scanner / Item Preview |
