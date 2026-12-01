@@ -1,0 +1,135 @@
+# GKFR Lap Times Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.LapTimes.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F3** - Toggle the race standings overlay
+
+### HUD Display
+
+The overlay shows a table with information for all racers:
+| Column | Description |
+|--------|-------------|
+| # | Position/rank (1st, 2nd, etc.) |
+| Name | Driver name (human or CPU + ID) |
+| Speed | Current speed in km/h |
+| Lap | Current lap number |
+| Last Lap | Time of last completed lap |
+| Gap | Time behind leader (in seconds) |
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.laptimes.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.OverlayKey` - Key to toggle (default: F3)
+
+## Code Explanation
+
+### How It Works
+
+The Lap Times mod builds a table of all racers and sorts them by placement to show real-time race standings.
+
+### Building Race Data
+
+```csharp
+List<Row> BuildRows()
+{
+    // Find leader to calculate gaps
+    Driver leader = null;
+    float leaderDist = 0f;
+    
+    foreach (var pair in gameManager.GameMode.Drivers) {
+        Driver driver = pair.Value;
+        var stats = driver.Kart.RaceStats;
+        
+        if (leader == null || stats.GetRank() < leader.Kart.RaceStats.GetRank()) {
+            leader = driver;
+            leaderDist = stats.GetDistToEndOfRace();
+        }
+    }
+    
+    // Build rows for all drivers
+    foreach (var pair in gameManager.GameMode.Drivers) {
+        Driver driver = pair.Value;
+        var stats = driver.Kart.RaceStats;
+        float speed = driver.Kart.GetLocalSpeed();
+        int last = stats.GetLastLapTime();
+        
+        // Calculate gap behind leader
+        string gapText = "+0.0s";
+        if (leader != null && driver != leader) {
+            float distBehind = stats.GetDistToEndOfRace() - leaderDist;
+            float gapSeconds = distBehind / Mathf.Max(1f, speed);
+            gapText = "+" + gapSeconds.ToString("F1") + "s";
+        }
+        
+        rows.Add(new Row { Rank = stats.GetRank(), ... });
+    }
+    
+    // Sort by placement (1st first)
+    rows.Sort((a, b) => a.Rank.CompareTo(b.Rank));
+    return rows;
+}
+```
+
+### Placement Calculation
+
+Uses `RaceStats.GetRank()` which returns the race position:
+- 0 = 1st place
+- 1 = 2nd place
+- etc.
+
+### Gap Calculation
+
+Gap is calculated as:
+```
+gap = (distance_behind / speed) * 1 second
+```
+
+This approximates how many seconds behind the leader the driver is.
+
+### HUD Rendering
+
+```csharp
+void DrawOverlay(int id)
+{
+    // Header row
+    GUILayout.Label("#", GUILayout.Width(25f));
+    GUILayout.Label("Name", GUILayout.Width(90f));
+    GUILayout.Label("Speed", GUILayout.Width(70f));
+    // ... more columns
+    
+    // Data rows (sorted by rank)
+    for (int i = 0; i < rows.Count; i++) {
+        var row = rows[i];
+        GUILayout.Label(row.RankText, GUILayout.Width(25f));
+        GUILayout.Label(row.Name, GUILayout.Width(90f));
+        // ... more cells
+    }
+}
+```
+
+### Display Logic
+
+- **Speed**: `driver.Kart.GetLocalSpeed()` - returns current speed
+- **Lap**: `stats.GetNbLapCompleted()` - completed laps
+- **Last Lap**: `stats.GetLastLapTime()` - last lap time in milliseconds
+- **Gap**: Calculated from distance/speed
+
+### Sorting
+
+```csharp
+rows.Sort((a, b) => a.Rank.CompareTo(b.Rank));
+```
+
+Since lower rank numbers = better position (0 = 1st), sorting ascending puts 1st place first.
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct data reading
+- **Collision Handling**: None - read-only telemetry display
+- **Performance**: O(n log n) where n = number of drivers (sorting)

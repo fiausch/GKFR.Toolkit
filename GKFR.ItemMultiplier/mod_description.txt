@@ -1,0 +1,95 @@
+# GKFR Item Multiplier Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.ItemMultiplier.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F4** - Toggle item multiplier settings window
+
+### Usage in Window
+1. **Slider** - Adjust multiplier (1-10)
+2. **Text Box** - Type custom value and press Apply
+3. **Quick Presets** - Buttons for 1x, 2x, 3x
+4. **Enabled** - Toggle checkbox to enable multiplier
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.itemmultiplier.cfg`:
+- `General.Enabled` - Enable item multiplication (default: false)
+- `General.Multiplier` - Item multiplier value (default: 1)
+- `General.ToggleKey` - Key to toggle (default: F4)
+
+## Code Explanation
+
+### How It Works
+
+The Item Multiplier modifies item quantities after they're set in the kart's inventory.
+
+### Patch Target
+
+**Patched Method**: `KartBonusMgr.DoSetItem`
+- Type: Harmony **Postfix** patch
+- Purpose: Modify quantity after the game sets it
+
+### Postfix Patch
+
+```csharp
+[HarmonyPostfix]
+[HarmonyPatch(typeof(KartBonusMgr), "DoSetItem")]
+static void MultiplyItemQuantityPostfix(KartBonusMgr __instance, int driverId, byte byteItem, bool needToWaitAnim, int iQuantity, int byPassSlot)
+{
+    if (plugin == null || !plugin.Enabled || iQuantity <= 0)
+        return;
+    
+    // Get m_ItemTab array
+    var itemTabField = AccessTools.Field(typeof(KartBonusMgr), "m_ItemTab");
+    var itemTab = itemTabField.GetValue(__instance);
+    
+    // Iterate through all slots
+    var itemArray = (Array)itemTab;
+    for (int i = 0; i < itemArray.Length; i++) {
+        var kartBonus = itemArray.GetValue(i);
+        if (kartBonus != null) {
+            // Get m_iQuantity field
+            var quantityField = AccessTools.Field(kartBonusType, "m_iQuantity");
+            int currentQuantity = (int)quantityField.GetValue(kartBonus);
+            
+            if (currentQuantity > 0) {
+                // Multiply by configured amount
+                int newQuantity = currentQuantity * plugin.Multiplier;
+                quantityField.SetValue(kartBonus, newQuantity);
+            }
+        }
+    }
+}
+```
+
+### Why Postfix?
+
+We use a **Postfix** patch (not Prefix) because:
+1. The game has already set the item quantity
+2. We can read the current quantity and multiply it
+3. We don't need to intercept the original logic
+
+### Field Access
+
+Uses reflection to access private fields:
+- `KartBonusMgr.m_ItemTab` - Array of KartBonus items
+- `KartBonus.m_iQuantity` - Quantity of each item
+
+### Item Types in GKFR
+
+Items are stored in the `m_ItemTab` array by type:
+- m_eItem (BonusCategory enum): Type of item
+- m_iQuantity: How many of that item
+
+The multiplier only affects items with `m_iQuantity > 0`.
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Postfix patch on KartBonusMgr.DoSetItem
+- **Collision Handling**: None - simple multiplication
+- **Performance**: O(n) where n = number of item slots

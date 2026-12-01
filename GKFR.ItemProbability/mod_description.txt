@@ -1,0 +1,132 @@
+# GKFR Item Probability Editor Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.ItemProbability.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+3. Press **F7** to open the editor window
+
+### Editing Probabilities
+
+The editor shows current probabilities for each race position (1st-8th place):
+- **Pie** - Mushroom (speed boost)
+- **Auto-Lock Pie** - Homing missile
+- **Spring** - Jump boost
+- **Lasagna** - Banana (obstacle)
+- **Diamond** - Shield
+- **UFO** - Green shell
+- **Nap** - Milkshake (blind)
+- **Parfume** - Oil slick
+- **Magic** - Star (invulnerability)
+
+### Editing Process
+
+**IMPORTANT**: This mod requires code editing and recompilation:
+1. Open `Plugin.cs` in your text editor
+2. Find the `CUSTOM_PROBABILITIES` array at the bottom of the file
+3. Modify the values for each position
+4. Save the file
+5. Recompile: `dotnet build`
+6. Copy the new DLL to `BepInEx/plugins`
+7. Restart the game
+
+### UI Controls
+- **Previous/Next** - Cycle through race positions (1st-8th)
+- **Show Values** - Display probability percentages
+- **Total** - Shows sum (should be 100%)
+- **Enabled** - Toggle checkbox
+- **Reset to Vanilla** - Restore original vanilla probabilities
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.itemprobability.cfg`:
+- `General.Enabled` - Master switch (default: true)
+
+## Code Explanation
+
+### How It Works
+
+The Item Probability mod patches `BoxBonusEntity.GiveRandomItemToKart` to override the item probabilities used when opening item boxes.
+
+### The Patch
+
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(BoxBonusEntity), "GiveRandomItemToKart")]
+static bool OverrideItemProbabilities(BoxBonusEntity __instance, RcVehicle pKart)
+{
+    // Get the rank (placement) of this kart
+    int rank = pKart.RaceStats.GetRank();
+    if (rank < 0 || rank > 7) return true; // Invalid rank
+    
+    bool isAI = pKart.GetControlType() == RcVehicle.ControlType.AI;
+    if (isAI) return true; // Only modify human players
+    
+    // Get custom probabilities for this rank
+    var customProbs = Plugin.CUSTOM_PROBABILITIES[rank];
+    
+    // Override probability arrays
+    int[] bonusRatio = (int[])bonusRatioField.GetValue(__instance);
+    int[] twoBonus = (int[])twoBonusField.GetValue(__instance);
+    int[] threeBonus = (int[])threeBonusField.GetValue(__instance);
+    
+    // Apply custom probabilities
+    int startIndex = rank * 9; // 9 items per rank
+    bonusRatio[startIndex + 0] = customProbs.Pie;
+    bonusRatio[startIndex + 1] = customProbs.AutoLockPie;
+    // ... etc for all items
+    
+    return true; // Continue with modified arrays
+}
+```
+
+### Why Reflection?
+
+The game stores probabilities in private fields:
+- `BoxBonusEntity.BonusRatio` - Array of item probabilities
+- `BoxBonusEntity.TwoBonusChance` - Chance for 2 items
+- `BoxBonusEntity.ThreeBonusChance` - Chance for 3 items
+
+Reflection is needed to access these fields at runtime.
+
+### Multi-Rank Probabilities
+
+The `CUSTOM_PROBABILITIES` array has one entry per rank (1st-8th):
+- Index 0 = 1st place
+- Index 1 = 2nd place
+- ...
+- Index 7 = 8th place
+
+### Probability Calculation
+
+The game uses ratio-based probabilities:
+- Higher value = higher chance
+- Total should sum to 100 for each position
+- Example: Pie=50, Diamond=50 = 50% chance of either
+
+### Example Custom Configurations
+
+**1st place always gets Magic:**
+```csharp
+new RankProbabilities { Magic = 100, ... }
+```
+
+**8th place gets mostly UFOs:**
+```csharp
+new RankProbabilities { UFO = 50, Magic = 30, ... }
+```
+
+### UI Display
+
+The editor window shows:
+- Current selected rank
+- All probability values as percentages
+- Total sum (warns if not 100)
+- Instructions for recompilation
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix patch on BoxBonusEntity.GiveRandomItemToKart
+- **Collision Handling**: None - probability override only
+- **Performance**: O(1) - array lookup by rank index

@@ -1,0 +1,129 @@
+# GKFR Ghost Replay Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.GhostReplay.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F10** - Toggle ghost replay on/off
+- **F11** - Start/stop recording ghost lap
+- **F2** - Play back ghost replay
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.ghostreplay.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F10)
+- `Recording.RecordKey` - Key to start/stop recording (default: F11)
+- `Recording.ReplayKey` - Key to play back (default: F2)
+- `Display.GhostTransparency` - Ghost transparency (0-1, default: 0.5)
+
+## Code Explanation
+
+### How It Works
+
+The Ghost Replay mod records your kart's movements and replays them as a translucent kart you race against.
+
+### Current State
+
+The mod contains **placeholder implementations** that log the intended functionality:
+
+```csharp
+void StartRecording()
+{
+    recording = true;
+    Logger.LogInfo("Starting ghost recording");
+    // Implementation would need to record kart positions and movements
+}
+
+void StopRecording()
+{
+    recording = false;
+    Logger.LogInfo("Stopped ghost recording");
+    // Implementation would need to save the recorded data
+}
+
+void PlayReplay()
+{
+    Logger.LogInfo("Playing back ghost replay");
+    // Implementation would need to create a translucent kart and replay positions
+}
+```
+
+### What Needs to Be Implemented
+
+To complete this mod, you would need to:
+
+1. **Record Position Data**
+   - Capture kart position every frame (or at intervals)
+   - Store timestamp for each position
+   - Save to file or memory
+
+2. **Create Ghost Kart**
+   - Clone the player's kart model
+   - Apply transparency (Alpha < 1.0)
+   - Disable collision so it doesn't interfere with player
+
+3. **Replay Logic**
+   - Load recorded positions
+   - Interpolate between positions based on time
+   - Update ghost kart's position each frame
+
+### Implementation Example
+
+```csharp
+struct LapRecord {
+    public float time;
+    public Vector3 position;
+    public Quaternion rotation;
+}
+
+List<LapRecord> bestLap = new List<LapRecord>();
+
+void StartRecording() {
+    bestLap.Clear();
+    recording = true;
+}
+
+void Update() {
+    if (recording) {
+        bestLap.Add(new LapRecord {
+            time = Time.time,
+            position = kart.transform.position,
+            rotation = kart.transform.rotation
+        });
+    }
+}
+
+void PlayReplay() {
+    // Create ghost kart
+    GameObject ghost = Instantiate(kart.gameObject);
+    ghost.transform.position = Vector3.zero; // Hide initially
+    
+    // Set transparency
+    Renderer[] renderers = ghost.GetComponentsInChildren<Renderer>();
+    foreach (var r in renderers) {
+        r.material.color = new Color(1, 1, 1, ghostTransparency.Value);
+    }
+}
+```
+
+### Potential Uses
+
+- **Practice** - Race against your best lap
+- **Comparison** - See where you can improve
+- **Time trials** - Virtual competition against yourself
+
+### Notes
+
+- Requires recording and replay systems
+- Needs to handle kart state (speed, items, etc.)
+- Should sync with lap progression
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct transform manipulation
+- **Collision Handling**: Ghost should have no collision
+- **Performance**: O(n) where n = frames in lap (stored in list)

@@ -1,15 +1,100 @@
-# GKFR Camera Modes
+# GKFR Camera Modes Mod
 
-Switch between different camera modes during races.
+## How to Use
 
-## Features
-- Third-person (default)
-- First-person view
-- Follow camera
-- Static camera
+### Installation
+1. Copy `GKFR.CameraModes.dll` to your `BepInEx/plugins` folder
+2. Launch the game
 
-## Controls
-- F8: Cycle through camera modes
+### Controls
+- **F8** - Cycle through camera modes
 
-## Configuration
-- Camera modes can be customized in config
+### Camera Modes
+| Mode | Description |
+|------|-------------|
+| **Chase** | Behind the kart (default game view) |
+| **Cockpit** | Inside the kart, facing forward |
+| **Free Look** | Diagonal view, can rotate with mouse |
+| **Top Down** | Bird's eye view from above |
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.cameramodes.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `Input.ToggleKey` - Key to cycle modes (default: F8)
+
+## Code Explanation
+
+### How It Works
+
+The Camera Modes mod directly sets the main camera's position and rotation to different relative positions around the player's kart.
+
+### Camera Positioning
+
+**Chase Mode (0)**
+```csharp
+mainCamera.transform.position = kart.position + Vector3.back * 5f + Vector3.up * 2f;
+mainCamera.transform.LookAt(kart.position);
+```
+Standard behind-the-kart view.
+
+**Cockpit Mode (1)**
+```csharp
+mainCamera.transform.position = kart.position + Vector3.up * 1.5f + Vector3.forward * 0.5f;
+```
+Camera inside the kart, giving a first-person feel.
+
+**Free Look Mode (2)**
+```csharp
+mainCamera.transform.position = kart.position + Vector3.up * 3f + Vector3.right * 3f;
+```
+Side/diagonal view for different perspective.
+
+**Top Down Mode (3)**
+```csharp
+mainCamera.transform.position = kart.position + Vector3.up * 10f;
+mainCamera.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+```
+Looking straight down from above.
+
+### State Management
+
+```
+currentMode     - Current camera mode index (0-3)
+modeNames       - Array of mode names for display
+```
+
+### Cycle Logic
+
+```csharp
+void Update()
+{
+    if (Input.GetKeyDown(toggleKey.Value)) {
+        currentMode = (currentMode + 1) % modeNames.Length;
+        ApplyCameraMode();
+    }
+}
+```
+
+The modulo operator `%` ensures the index wraps around:
+- 0 → 1 → 2 → 3 → 0 (looping back to first)
+
+### Why Direct Transform Manipulation?
+
+Direct transform manipulation:
+- Simple and performant
+- No Harmony patches needed
+- Immediate visual feedback
+- Easy to understand and modify
+
+### Notes
+
+- Camera mode is reset on race restart
+- Only affects the local player's camera
+- Other players see their own camera modes independently
+
+## Technical Details
+
+- **Assembly**: Unity core (Camera API)
+- **Patch Strategy**: None - direct transform manipulation
+- **Collision Handling**: None - only camera position changed
+- **Performance**: Negligible - single transform update

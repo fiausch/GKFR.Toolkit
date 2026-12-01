@@ -1,20 +1,127 @@
-# GKFR Lobby Scanner
+# GKFR Lobby Scanner Mod
 
-Scans servers for available lobbies and reports new ones.
+## How to Use
 
-## Features
-- Infinite scanning loop for all servers
-- Reports new lobbies (open, in progress, closed)
-- Auto-join available lobbies
-- Configurable scan interval
-- Filter by player count, track, mode
+### Installation
+1. Copy `GKFR.LobbyScanner.dll` to your `BepInEx/plugins` folder
+2. Launch the game
 
-## Controls
-- F9: Toggle scanner on/off
-- F10: Manual scan
+### Controls
+- **F9** - Toggle scanner on/off
+- **F10** - Manual scan for lobbies
 
-## Configuration
-- Scan Interval: Time between automatic scans (default: 5 seconds)
-- Auto Join: Enable/disable automatic lobby joining
-- Min Players: Minimum players required to join
-- Max Players: Maximum players allowed in lobby
+### Configuration
+Edit `BepInEx/config/com.gkfr.lobbyscanner.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `Input.ToggleKey` - Key to toggle (default: F9)
+- `Input.ManualScanKey` - Key to scan (default: F10)
+- `Scan.Interval` - Time between scans in seconds (default: 5)
+- `AutoJoin.Enabled` - Auto-join new lobbies (default: false)
+- `Filter.MinPlayers` - Minimum players required (default: 0)
+- `Filter.MaxPlayers` - Maximum players allowed (default: 8)
+
+## Code Explanation
+
+### How It Works
+
+The Lobby Scanner mod scans for available multiplayer lobbies and can automatically join them.
+
+### Key Methods
+
+**ScanForLobbies()**
+```csharp
+void ScanForLobbies()
+{
+    var netMgr = GetGkNetMgr();  // Get Photon manager
+    
+    if (!GetIsConnected(netMgr)) {
+        ConnectToPhoton(netMgr);  // Connect to Photon
+        return;
+    }
+    
+    var currentRoom = GetCurrentRoom(netMgr);
+    if (currentRoom != null) {
+        ReportRoomInfo(currentRoom, netMgr);  // Report current room info
+    } else {
+        // Browsing: scan for available lobbies
+        if (autoJoinEnabled.Value) {
+            TryJoinAvailableLobby(netMgr);  // Auto-join if enabled
+        }
+    }
+}
+```
+
+### Room Information Extraction
+
+Uses reflection to access Photon Room properties:
+- **RoomName/RoomId/Name** - Lobby name
+- **Players** - Player list (to get count)
+- **MaxPlayers** - Maximum players in lobby
+- **MasterClientRoomId** - Master client ID
+- **MenuTracks/Track** - Current track
+- **Mode/GameMode** - Game mode
+
+```csharp
+string GetRoomName(object room)
+{
+    var nameProps = new[] { "RoomName", "RoomId", "Name", "Id", "m_roomName" };
+    foreach (var propName in nameProps) {
+        var prop = room.GetType().GetProperty(propName);
+        if (prop != null) {
+            var value = prop.GetValue(room);
+            if (value != null) return value.ToString();
+        }
+    }
+    return "Unknown";
+}
+```
+
+### Auto-Join Logic
+
+```csharp
+void TryJoinAvailableLobby(GkNetMgr netMgr)
+{
+    if (GetCurrentRoom(netMgr) != null) return;  // Already in a room
+    
+    // Find join methods via reflection
+    var joinMethods = netMgr.GetType().GetMethods();
+    foreach (var method in joinMethods) {
+        if (method.Name.Contains("JoinRoom") || method.Name.Contains("JoinOrCreate")) {
+            // Try to invoke the join method
+            method.Invoke(netMgr, GetParameters(method));
+        }
+    }
+}
+```
+
+### State Management
+
+```
+scannerActive     - Whether scanning is active
+lastScanTime      - When last scan was performed
+seenLobbies       - HashSet to avoid duplicate log entries
+currentLobbies    - List of currently found lobbies
+```
+
+### Scanning Cycle
+
+```csharp
+void Update()
+{
+    if (scannerActive && Time.time >= lastScanTime + scanInterval.Value) {
+        ScanForLobbies();  // Periodic scan
+        lastScanTime = Time.time;
+    }
+    
+    if (Input.GetKeyDown(manualScanKey.Value)) {
+        ScanForLobbies();  // Manual scan
+    }
+}
+```
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - reflection-based Photon integration
+- **Collision Handling**: None - read-only scanning
+- **Performance**: O(n) where n = number of lobbies discovered

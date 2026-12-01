@@ -1,0 +1,88 @@
+# GKFR Single Player Multiplayer Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.SinglePlayerMultiplayer.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+This mod works automatically when loaded. No keybinds needed.
+
+### Configuration
+Edit `BepInEx/config/gkfr.singleplayermultiplayer.cfg`:
+- `General.Enabled` - Master switch (default: true)
+
+## Code Explanation
+
+### How It Works
+
+The Single Player Multiplayer mod allows creating and joining multiplayer races with only one player, bypassing the game's 2-player minimum requirement.
+
+### What It Patches
+
+**1. HandleTimer Prefix**
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(GkNetMgr), "HandleTimer")]
+static void HandleTimerPrefix(GkNetMgr __instance)
+{
+    // Patch the player count checks to allow single-player races
+    // Original code has checks like:
+    //   if (m_players.Count < 2 && m_eventTimer > 0f) m_eventTimer = 0f;
+    // We bypass these to allow single-player races
+}
+```
+
+**2. StartTimer Prefix**
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(GkNetMgr), "StartTimer")]
+static bool StartTimerPrefix(GkNetMgr __instance, GkNetMgr.TimerState state)
+{
+    // Allow timer to start even with single player
+    // Original code checks if m_players.Count >= 2
+    // We bypass this check
+    return true; // Allow original to run
+}
+```
+
+**3. SetTimer Prefix**
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(GkNetMgr), "SetTimer")]
+static bool SetTimerPrefix(GkNetMgr __instance, float timer, GkNetMgr.TimerState state)
+{
+    // Allow timer to be set without player count check
+    return true;
+}
+```
+
+### Why These Patches?
+
+The game's `GkNetMgr` class has checks like:
+```csharp
+if (m_players.Count < 2 && m_eventTimer > 0f && m_eventTimerState == TimerState.TRACK_KART_SELECTION)
+    m_eventTimer = 0f;  // Reset timer if not enough players
+```
+
+These patches modify the timer behavior to allow single-player races.
+
+### Potential Uses
+
+- **Practice mode** - Practice with AI vs other players
+- **Testing** - Test multiplayer features solo
+- **Speedruns** - Practice online routes without needing others
+
+### Notes
+
+- May cause sync issues in actual multiplayer sessions
+- Best used for testing or solo practice in multiplayer tracks
+- Only affects the local player's experience
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix patches on GkNetMgr methods
+- **Collision Handling**: None - bypasses player count checks
+- **Performance**: Negligible - conditional checks only

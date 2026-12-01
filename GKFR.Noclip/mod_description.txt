@@ -1,0 +1,124 @@
+# GKFR Noclip Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.Noclip.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls (while noclip is on)
+- **F8** - Toggle noclip on/off (configurable via config)
+- **F11** - Toggle first-person camera on/off (while noclip is on)
+- **W / S** - Fly forward / backward (along kart facing, including pitch)
+- **A / D** - Strafe left / right
+- **Left/Right Arrows** - Also strafe (configurable)
+- **Space / Ctrl** - Fly up / down (world up)
+- **Shift** - Hold to fly faster (90 units/sec instead of 25)
+- **Mouse** - Yaw (X) + Pitch (Y) - full rotation
+
+### Configuration
+Edit `BepInEx/config/gkfr.noclip.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F1)
+- `Movement.MoveSpeed` - Fly speed units/second (default: 25)
+- `Movement.FastMoveSpeed` - Fly speed with Shift (default: 90)
+- `Movement.LookSensitivity` - Mouse rotation speed (default: 3)
+- `Movement.StrafeWithArrows` - Use arrows for strafing (default: true)
+- `FirstPerson.Height` - Camera height above kart (default: 0.8)
+- `FirstPerson.Forward` - Camera forward offset (default: 0.3)
+- `Movement.InvertLookY` - Invert vertical mouse (default: false)
+
+## Code Explanation
+
+### How It Works
+
+The Noclip mod:
+1. **Grabs the local player's kart** - Finds kart via `GameMode.Drivers` looking for `IsHuman && IsLocal`
+2. **Disables physics** - Sets rigidbody to kinematic, no gravity, no collisions
+3. **Disables all colliders** - Disables every collider on the kart (so it passes through walls/floors)
+4. **Takes full control** - Mouse rotates, WASD moves in 3D space
+5. **Suppresses respawn** - PatchesRespawn to prevent under-floor snap-back
+6. **Optional first-person camera** - Parks camera on kart with offset
+
+### Key Runtime State
+
+```
+activeKart        - Current kart we've grabbed
+activeBody        - Kart's Rigidbody (for physics manipulation)
+activeDriver      - Kart's Driver component
+disabledColliders - List of disabled colliders (to restore later)
+wasKinematic      - Original rigidbody state
+usedGravity       - Original gravity setting
+cursorCaptured    - Whether mouse cursor is captured
+yaw/pitch         - Rotation state (initialized from kart's initial orientation)
+firstPerson       - Whether first-person camera is active
+cameraOverridden  - Whether we've overridden the camera
+```
+
+### Main Frame Loop - RunNoclipFrame()
+
+Called every frame when noclip is active:
+
+1. **Find kart** - Call `FindLocalKart()` to get local player kart
+2. **Re-attach if needed** - If kart changed, clean up and setup new kart
+3. **Re-apply physics state** - Re-assert kinematic, no gravity, no collisions
+4. **Handle rotation** - Mouse X/Y changes yaw/pitch
+5. **Handle movement** - WASD + Shift + Space/Ctrl moves in 3D space
+6. **Update HUD** - Show noclip hint
+
+### Physics State
+
+To fly through walls:
+```csharp
+activeBody.isKinematic = true;      // No physics simulation
+activeBody.useGravity = false;      // No gravity
+activeBody.detectCollisions = false; // No collision detection
+activeBody.velocity = Vector3.zero; // Stop any momentum
+```
+
+### Collider Management
+
+All colliders on kart are disabled:
+```csharp
+Collider[] cols = activeBody.transform.GetComponentsInChildren<Collider>(true);
+for (int i = 0; i < cols.Length; i++) {
+    if (cols[i] != null && cols[i].enabled) {
+        cols[i].enabled = false;
+        disabledColliders.Add(cols[i]);
+    }
+}
+```
+
+### Harmony Patches
+
+Three patches keep the game from fighting noclip:
+
+1. **Kart.Respawn** - Prevents kart from respawning (would snap back to track)
+2. **RespawnChecker.CheckRespawn** - Prevents under-floor respawn detection
+3. **Driver.FixedUpdate** - Skips anti-under-floor raycast (snaps kart back)
+
+### Cleanup
+
+On disable/exit:
+1. Restore all colliders (re-enable them)
+2. Restore rigidbody state (wasKinematic, usedGravity, etc.)
+3. Restore camera (reenable CameraBase/CinemachineBrain)
+4. Restore cursor state (lockMode, visibility)
+5. Reset driver state (disable invulnerability)
+6. Clear internal state variables
+
+### First-Person Camera
+
+When first-person is active:
+1. Disable game's camera drivers (CameraBase, CinemachineBrain)
+2. Set camera position to kart position + offset
+3. Set camera rotation to kart rotation
+4. Re-enable drivers on exit
+
+## Technical Details
+
+- **Assembly**: Unity core, GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix patches + direct component manipulation
+- **Collision Handling**: Disables all colliders on kart (no walls/floors)
+- **Physics Handling**: Sets rigidbody to kinematic with no gravity
+- **Camera Handling**: Overrides camera transform (first-person mode)

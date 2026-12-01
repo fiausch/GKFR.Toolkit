@@ -1,0 +1,102 @@
+# GKFR CC Class Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.CC.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F2** - Toggle CC settings window on/off
+
+### Usage in Window
+1. **Slider** - Adjust engine class (0-999 CC) with slider
+2. **Text Box** - Type custom CC value and press Apply
+3. **Quick Presets** - Button for 50cc, 100cc, 150cc
+4. **Enabled** - Toggle checkbox to enable/disable
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.cc.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.CubicCentimetres` - Engine class in CC (default: 150)
+- `General.ToggleKey` - Key to toggle (default: F2)
+
+## Code Explanation
+
+### How It Works
+
+The CC mod modifies kart physics to change top speed and torque based on the configured engine class. It:
+1. **Captures** vanilla speed/torque values for 50cc, 100cc, 150cc classes
+2. **Interpolates** values for any custom CC between these points
+3. **Overrides** physics tables and modified stats with custom values
+
+### Interpolation Formula
+
+Speed and torque are interpolated linearly between known points:
+
+```
+If CC <= 50:     speed = Lerp(0, 50, 0, speed50, cc)
+If CC <= 100:    speed = Lerp(50, 100, speed50, speed100, cc)
+If CC > 100:     speed = Lerp(100, 150, speed100, speed150, cc)
+```
+
+Where `Lerp(x0, y0, x1, y1, x) = y0 + (y1-y0) * (x-x0) / (x1-x0)`
+
+### Key Fields
+
+```
+capturedSpeeds   - True when we've captured vanilla speeds
+speed50/100/150  - Vanilla top speeds for each class
+capturedPercents - True when we've captured difficulty percentages
+percent50/100/150 - Vanilla difficulty percentages
+lastComputedCc   - Cache invalidator for interpolated values
+cachedSpeedKph   - Cached interpolated speed
+cachedTorque     - Cached interpolated torque
+cachedPercent    - Cached interpolated difficulty percent
+```
+
+### Physics Table Override
+
+The mod overrides physics tables in `ApplyPhysicTables`:
+
+```csharp
+// Override speed tables (m_Speeds[0]=50cc, [1]=100cc, [2]=150cc)
+for (int i = 0; i < n; i++) {
+    if (physic.m_Speeds[i] != null)
+        physic.m_Speeds[i].m_MaxSpeedKPH = kph;
+}
+
+// Override torque tables
+for (int i = 0; i < t; i++) {
+    physic.m_MaxMotorTorque[i] = torque;
+}
+```
+
+### Modified Stats Override
+
+The game also stores "modified" speed/torque values:
+- `modifiedSpeed` - Base speed + difficulty bonus
+- `modifiedTorque` - Base torque + difficulty bonus
+
+We recalculate these by:
+1. Get the vanilla table value at current difficulty
+2. Calculate the bonus from modified - vanilla
+3. Apply our interpolated values + same bonus
+
+### Difficulty Percent Override
+
+The mod also patches `KartArcadeGearBox.GetDifficultyPercent` to return custom difficulty percentages for the configured CC class.
+
+### Why Capture?
+
+We capture vanilla speeds on first physics update to:
+- Match the actual game's physics setup
+- Allow smooth transitions when changing CC
+- Preserve game's intended behavior for vanilla speeds
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix/Postfix on KartKinematicPhysic.UpdateStats
+- **Collision Handling**: Uses existing kart physics system
+- **Performance**: Minimal - only computes on CC change or cache refresh

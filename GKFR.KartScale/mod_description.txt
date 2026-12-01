@@ -1,0 +1,98 @@
+# GKFR Kart Scale Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.KartScale.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **NUMPAD +** - Increase kart scale
+- **NUMPAD -** - Decrease kart scale
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.kartscale.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `Controls.ScaleUpKey` - Key to increase scale (default: KeypadPlus)
+- `Controls.ScaleDownKey` - Key to decrease scale (default: KeypadMinus)
+- `Scale.ScaleStep` - Amount per press (default: 0.1)
+- `Scale.MinScale` - Minimum scale (default: 0.5)
+- `Scale.MaxScale` - Maximum scale (default: 2.0)
+
+## Code Explanation
+
+### How It Works
+
+The Kart Scale mod modifies the local player's kart by:
+1. **Scaling the transform** - Changes visual size
+2. **Scaling the colliders** - Changes hitbox size
+
+### Main Methods
+
+**ScaleCurrentKart(float scale)**
+```csharp
+void ScaleCurrentKart(float scale)
+{
+    // Find local human kart
+    Kart kart = GetLocalHumanKart();
+    
+    // Scale transform (visual)
+    kart.transform.localScale = new Vector3(scale, scale, scale);
+    
+    // Scale colliders (hitbox)
+    var capsuleCollider = kart.GetComponent<CapsuleCollider>();
+    capsuleCollider.radius *= scale;
+    capsuleCollider.height *= scale;
+    
+    var sphereCollider = kart.GetComponent<SphereCollider>();
+    sphereCollider.radius *= scale;
+    
+    var boxCollider = kart.GetComponent<BoxCollider>();
+    boxCollider.size *= scale;
+}
+```
+
+### State Management
+
+```
+currentScale    - Current scale value (clamped to min/max)
+```
+
+### Key Handling
+
+```csharp
+void Update()
+{
+    if (Input.GetKeyDown(scaleUpKey.Value)) {
+        currentScale = Mathf.Min(currentScale + scaleStep.Value, maxScale.Value);
+        ScaleCurrentKart(currentScale);
+    }
+    
+    if (Input.GetKeyDown(scaleDownKey.Value)) {
+        currentScale = Mathf.Max(currentScale - scaleStep.Value, minScale.Value);
+        ScaleCurrentKart(currentScale);
+    }
+}
+```
+
+### Why Scale Both?
+
+- **Transform scale** - Changes visual appearance
+- **Collider scale** - Changes hitbox (physics collision)
+- Without collider scaling, you'd be visually smaller but still hit things normally
+
+### OnDisable Cleanup
+
+```csharp
+void OnDisable()
+{
+    ScaleCurrentKart(1.0f); // Reset to normal size
+}
+```
+
+## Technical Details
+
+- **Assembly**: Unity core, GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct component manipulation
+- **Collision Handling**: Modifies kart's collider components
+- **Performance**: Minimal - direct field access

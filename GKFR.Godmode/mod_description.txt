@@ -1,0 +1,104 @@
+# GKFR Godmode Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.Godmode.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F5** - Toggle godmode on/off and cycle through targeting modes
+  - Mode 0: Player only
+  - Mode 1: All humans
+  - Mode 2: All karts (including AI)
+  - Mode 3: AI only
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.godmode.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F5)
+- `General.DisableDamage` - Disable damage when godmode active (default: true)
+- `General.GodmodeMode` - Targeting mode (default: 0, cycles with F5)
+
+## Code Explanation
+
+### How It Works
+
+Godmode protects karts from damage by:
+1. Setting `Driver.IsInvulnerable` to true for protected drivers
+2. Preventing invulnerability from being disabled (patching SetInvulnerabilityActive)
+
+### Targeting Modes
+
+Mode 0: Player only (IsHuman)
+Mode 1: All humans (IsHuman) - same as mode 0
+Mode 2: All karts (true) - includes AI
+Mode 3: AI only (!IsHuman)
+
+### Runtime State
+
+```
+isGodmodeActive - Whether godmode is currently active
+godmodeMode     - Current targeting mode (0-3)
+```
+
+### Main Patch - SetInvulnerabilityActive
+
+The core protection happens in this Harmony patch:
+
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(Driver), "SetInvulnerabilityActive")]
+static bool SetInvulnerabilityActivePrefix(Driver __instance, bool value)
+{
+    if (!isGodmodeActive || !plugin.Enabled)
+        return true;  // Let normal invulnerability work
+    
+    bool shouldProtect = false;
+    switch (godmodeMode) {
+        case 0: shouldProtect = __instance.IsHuman; break;
+        case 1: shouldProtect = __instance.IsHuman; break;
+        case 2: shouldProtect = true; break;
+        case 3: shouldProtect = !__instance.IsHuman; break;
+    }
+    
+    if (shouldProtect && value == false) {
+        // Prevent disabling invulnerability
+        Logger.LogInfo("Godmode: Prevented disabling invulnerability");
+        return false;  // Don't call original method
+    }
+    
+    return true;  // Allow normal operation
+}
+```
+
+### ApplyGodmodeToAll()
+
+Called when godmode state changes:
+1. Iterates through all drivers in `GameMode.Drivers.Values`
+2. Determines if each driver should be protected based on mode
+3. Calls `SetInvulnerabilityActive(shouldProtect && isGodmodeActive)`
+
+### Toggle Logic (Update)
+
+```csharp
+if (Input.GetKeyDown(toggleKey.Value) && Enabled) {
+    godmodeActive = !godmodeActive;
+    currentMode = (currentMode + 1) % 4;  // Cycle 0-3
+    GodmodePatches.SetGodmodeState(godmodeActive, currentMode);
+}
+```
+
+### Why Harmony Patch?
+
+Patch `SetInvulnerabilityActive` to prevent the game from disabling protection:
+- Game might call `SetInvulnerabilityActive(false)` when hit
+- Patch intercepts and blocks the disable when godmode is active
+- Ensures protection persists throughout the race
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix patch on Driver.SetInvulnerabilityActive
+- **Collision Handling**: Uses game's existing invulnerability system
+- **Scope**: Per-driver protection (can target specific drivers)

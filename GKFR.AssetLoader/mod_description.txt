@@ -1,0 +1,142 @@
+# GKFR Asset Loader Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.AssetLoader.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+3. Create a `./CustomAssets` folder next to the game executable
+4. Place your custom assets (textures, meshes, etc.) in this folder
+
+### Supported File Types
+- **Textures** - PNG, JPG files for character colors
+- **Meshes** - OBJ files for custom 3D models
+- **Unity Assets** - .asset files (if properly serialized)
+
+### Custom Character Colors
+To apply a solid color to a character:
+1. Create a custom texture (solid color image)
+2. The mod will automatically apply it based on character detection
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.assetloader.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.CustomAssetsPath` - Path to custom assets (default: ./CustomAssets)
+- `CharacterColors.ArleneColor` - Hex color for Arlene (default: #FF0000)
+
+## Code Explanation
+
+### How It Works
+
+The Asset Loader mod patches Unity's mesh and material loading to substitute custom assets.
+
+### Patches Applied
+
+1. **SkinnedMeshRenderer.sharedMesh** - Patches character model loading
+2. **MeshFilter.sharedMesh** - Patches static mesh loading
+
+### Key Method - ApplyMeshModifications
+
+```csharp
+public static Mesh ApplyMeshModifications(Mesh original, GameObject gameObject)
+{
+    // Check if this is Arlene
+    bool isArlene = IsArleneCharacter(gameObject);
+    
+    if (isArlene) {
+        // Try to load custom mesh
+        if (TryLoadCustomAsset("Arlene/cube", typeof(Mesh), out var customMesh)) {
+            return customMesh as Mesh;  // Return custom mesh
+        }
+    }
+    
+    return original;  // Return original if no custom asset
+}
+```
+
+### Asset Loading
+
+```csharp
+public static bool TryLoadCustomAsset(string path, Type type, out UnityEngine.Object asset)
+{
+    // Get full path to custom assets folder
+    string customAssetsFullPath = GetFullPath(customAssetsPath.Value);
+    string customPath = Path.Combine(customAssetsFullPath, path);
+    
+    // Try different extensions
+    foreach (var ext in extensions) {
+        string testPath = customPath + ext;
+        if (File.Exists(testPath)) {
+            // Load based on type
+            if (type == typeof(Texture2D) && (ext == ".png" || ext == ".jpg")) {
+                byte[] fileData = File.ReadAllBytes(testPath);
+                Texture2D tex = new Texture2D(2, 2);
+                if (tex.LoadImage(fileData)) {
+                    asset = tex;
+                    return true;
+                }
+            }
+            // ... other types
+        }
+    }
+    return false;
+}
+```
+
+### Character Detection
+
+```csharp
+static bool IsArleneCharacter(GameObject gameObject)
+{
+    // Check hierarchy for "arlene" in names
+    while (current != null && depth < 20) {
+        string name = current.name.ToLower();
+        if (name.Contains("arlene")) return true;
+        if (name.Contains("girl") || name.Contains("female")) return true;
+        current = current.parent;
+        depth++;
+    }
+    return false;
+}
+```
+
+### OBJ File Loading
+
+```csharp
+static Mesh LoadOBJFile(string objPath)
+{
+    // Parse vertex data (v lines)
+    List<Vector3> vertices = new List<Vector3>();
+    
+    // Parse texture coordinates (vt lines)
+    List<Vector2> uvs = new List<Vector2>();
+    
+    // Parse normals (vn lines)
+    List<Vector3> normals = new List<Vector3>();
+    
+    // Parse faces (f lines) and triangulate
+    List<int> triangles = new List<int>();
+    
+    // Create Unity Mesh
+    Mesh mesh = new Mesh();
+    mesh.vertices = vertices.ToArray();
+    mesh.triangles = triangles.ToArray();
+    mesh.normals = normals.ToArray();
+    
+    return mesh;
+}
+```
+
+### Why Harmony Patches?
+
+Patching allows runtime asset replacement:
+- Original game code calls `SkinnedMeshRenderer.sharedMesh`
+- Patch intercepts and returns custom mesh
+- No source code changes needed
+
+## Technical Details
+
+- **Assembly**: Unity core (Mesh, Texture, Material)
+- **Patch Strategy**: Harmony Postfix on sharedMesh getters
+- **Collision Handling**: None - just asset substitution
+- **Performance**: O(1) cache lookup, O(n) file scanning

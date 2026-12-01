@@ -1,0 +1,107 @@
+# GKFR FOV Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.FOV.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F12** - Toggle FOV adjustment on/off
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.fov.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F12)
+- `General.FovMultiplier` - FOV multiplier (default: 1.5)
+- `General.FarClipMultiplier` - Far clip multiplier (default: 3.0)
+
+## Code Explanation
+
+### How It Works
+
+The FOV mod modifies the main camera's field of view and far clip plane to create a wider, more comfortable view.
+
+### What Gets Modified
+
+1. **Field of View (FOV)** - Controls how wide the camera sees
+2. **Far Clip Plane** - Controls how far objects are rendered
+
+### Original Values (Vanilla)
+
+Vanilla game uses a narrower FOV and closer far clip plane which can feel claustrophobic.
+
+### Applied Values
+
+When enabled, the mod multiplies the camera's properties:
+```csharp
+camera.fieldOfView = originalFov * fovMultiplier.Value;
+camera.farClipPlane = originalFarClip * farClipMultiplier.Value;
+```
+
+### State Management
+
+```
+originalFov       - Stores the camera's original FOV when first enabled
+originalFarClip   - Stores the camera's original far clip plane
+fovActive         - Whether the mod is currently active
+```
+
+### Toggle Logic
+
+```csharp
+void Update()
+{
+    if (Input.GetKeyDown(toggleKey.Value) && Enabled) {
+        fovActive = !fovActive;
+        ApplyFOVAdjustment();
+    }
+}
+
+void ApplyFOVAdjustment()
+{
+    var camera = Camera.main;
+    if (camera == null) return;
+    
+    if (!fovActive) {
+        // Restore original values
+        camera.fieldOfView = originalFov;
+        camera.farClipPlane = originalFarClip;
+        return;
+    }
+    
+    // Store and apply new values
+    originalFov = camera.fieldOfView;
+    originalFarClip = camera.farClipPlane;
+    
+    camera.fieldOfView = originalFov * fovMultiplier.Value;
+    camera.farClipPlane = originalFarClip * farClipMultiplier.Value;
+}
+```
+
+### Why Store Originals?
+
+We store original values so:
+1. We can restore them when disabling
+2. We apply multiplier to the original (not accumulated)
+3. Multiple toggles don't compound the effect
+
+### OnDisable Cleanup
+
+```csharp
+void OnDisable()
+{
+    if (fovActive) {
+        fovActive = false;
+        Camera.main.fieldOfView = originalFov;
+        Camera.main.farClipPlane = originalFarClip;
+    }
+}
+```
+
+## Technical Details
+
+- **Assembly**: Unity core (Camera API)
+- **Patch Strategy**: Direct property modification (no Harmony needed)
+- **Collision Handling**: None - only modifies camera settings
+- **Performance**: Negligible - single property write

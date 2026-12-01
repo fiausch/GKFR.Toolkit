@@ -1,0 +1,116 @@
+# GKFR Telemetry HUD Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.TelemetryHUD.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F3** - Toggle telemetry HUD on/off
+
+### HUD Display
+The HUD shows:
+- **Speed** - Current kart speed in km/h (and optionally mph)
+- **Lap** - Current lap number
+- **Current Lap Time** - Time elapsed in current lap
+- **Best Lap Time** - Best lap time (if available)
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.telemetryhud.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `Input.ToggleKey` - Key to toggle (default: F3)
+- `Display.ShowSpeed` - Show speed information (default: true)
+- `Display.ShowKmh` - Show speed in km/h (default: true)
+- `Display.ShowMph` - Show speed in mph (default: false)
+- `Display.ShowLapTimes` - Show lap times (default: true)
+- `General.UpdateInterval` - Update interval in seconds (default: 0.1)
+
+## Code Explanation
+
+### How It Works
+
+The Telemetry HUD merges functionality from the old Speedometer and LapTimer mods. It reads kart physics data and lap information to display real-time telemetry.
+
+### Speed Reading
+
+Speed is read from the kart's physics object:
+```csharp
+void UpdateSpeed()
+{
+    var gameMode = Singleton<GameManager>.Instance?.GameMode;
+    foreach (var driver in gameMode.Drivers.Values) {
+        if (driver != null && driver.Kart != null) {
+            var kartPhysic = driver.Kart.GetVehiclePhysic();
+            var speedField = AccessTools.Field(kartPhysic.GetType(), "modifiedSpeed");
+            speed = (float)speedField.GetValue(kartPhysic);
+            break;
+        }
+    }
+}
+```
+
+The `modifiedSpeed` field contains the kart's current speed value after all modifications (CC class, difficulty, etc.).
+
+### Lap Time Tracking
+
+Lap time is tracked by accumulating `Time.deltaTime` each frame:
+```csharp
+void UpdateLapTime()
+{
+    currentLapTime += Time.deltaTime;
+}
+```
+
+Note: This is a simple timer that starts at 0. For accurate lap times, the game's built-in lap time system should be used via `RaceStats`.
+
+### HUD Rendering
+
+The HUD is drawn using Unity's OnGUI system:
+1. Background panel with semi-transparent black
+2. Speed display (km/h and optionally mph)
+3. Lap information (current lap, current time, best time)
+
+```csharp
+void OnGUI()
+{
+    if (!Enabled || !telemetryActive) return;
+    
+    // Draw background panel
+    GUI.backgroundColor = new Color(0f, 0f, 0f, 0.6f);
+    GUI.Box(new Rect(x - 5f, y - 5f, width + 10f, 200f), "");
+    
+    // Draw speed
+    GUI.Label(new Rect(x + 5f, y, width, height), string.Format("Speed: {0:0} km/h", kmh), labelStyle);
+    
+    // Draw lap times
+    GUI.Label(new Rect(x + 5f, y, width, height), "Current: " + currentLapFormatted, labelStyle);
+}
+```
+
+### Why Merge Speedometer and LapTimer?
+
+The old mods had separate HUDs that overlapped and consumed screen space. Merging them into one TelemetryHUD:
+- Reduces mod count (26 instead of 28 DLLs)
+- Single toggle key for all telemetry
+- Cleaner UI with shared background
+- Consistent configuration
+
+### Potential Improvements
+
+Current implementation:
+- Simple lap timer (doesn't use RaceStats for accuracy)
+- No best lap calculation from actual race data
+- No current lap saving on lap completion
+
+Future enhancements could:
+- Use `RaceStats.GetLastLapTime()` for accurate lap times
+- Save current lap time to best lap on lap completion
+- Add lap delta time (difference from best lap)
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct field reading via reflection
+- **Collision Handling**: None - read-only telemetry display
+- **Performance**: Minimal - single field read every 0.1 seconds

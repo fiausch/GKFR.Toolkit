@@ -1,11 +1,110 @@
-# GKFR Item Preview
+# GKFR Item Preview Mod
 
-Preview items in the menu before the race starts.
+## How to Use
 
-## Features
-- View available items in inventory
-- See item quantities before race
-- Refresh item display
+### Installation
+1. Copy `GKFR.ItemPreview.dll` to your `BepInEx/plugins` folder
+2. Launch the game
 
-## Controls
-- F9: Toggle item preview on/off
+### Controls
+- **F11** - Toggle item preview on/off
+
+### HUD Display
+When enabled, shows a label at the bottom of the screen:
+```
+Next: [Item Name]
+```
+
+This tells you what item you'll receive from the next item box you take.
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.itempreview.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `Input.ToggleKey` - Key to toggle (default: F11)
+
+## Code Explanation
+
+### How It Works
+
+The Item Preview mod reads the kart's item queue to show what item is coming next.
+
+### Reading the Item Queue
+
+```csharp
+int GetNextItem(KartBonusMgr kartBonusMgr)
+{
+    // Get the m_ItemTab field (array of KartBonus items)
+    var itemTabField = AccessTools.Field(kartBonusMgr.GetType(), "m_ItemTab");
+    var itemTab = itemTabField.GetValue(kartBonusMgr);
+    
+    // Iterate through the array to find the first non-empty item
+    var itemArray = itemTab as System.Array;
+    for (int i = 0; i < itemArray.Length; i++) {
+        var kartBonus = itemArray.GetValue(i);
+        if (kartBonus != null) {
+            var byteItemField = AccessTools.Field(kartBonus.GetType(), "m_byteItem");
+            byte itemValue = (byte)byteItemField.GetValue(kartBonus);
+            if (itemValue > 0) {
+                return itemValue;  // Found next item
+            }
+        }
+    }
+    return 0;  // No items in queue
+}
+```
+
+### Item Names
+
+```csharp
+string[] itemNames = {
+    "Unknown",  // 0
+    "Pie",      // 1 - Mushroom (speed boost)
+    "AutoLockPie",  // 2 - Homing missile
+    "Spring",   // 3 - Jump boost
+    "Lasagna",  // 4 - Banana (obstacle)
+    "Diamond",  // 5 - Shield
+    "UFO",      // 6 - Green shell
+    "Nap",      // 7 - Milkshake (blind)
+    "Parfume",  // 8 - Oil slick
+    "Magic"     // 9 - Star (invulnerability)
+};
+```
+
+### Why This Works
+
+GKFR stores items in a queue system:
+1. Items are added to `m_ItemTab` array when you take a box
+2. The queue is processed one item at a time
+3. This mod reads the first non-empty slot in the queue
+
+### HUD Rendering
+
+```csharp
+void OnGUI()
+{
+    if (!Enabled || !itemPreviewActive) return;
+    
+    // Get player's kart
+    Driver playerDriver = GetPlayerDriver();
+    KartBonusMgr kartBonusMgr = playerDriver.Kart.GetComponent<KartBonusMgr>();
+    
+    int nextItem = GetNextItem(kartBonusMgr);
+    if (nextItem > 0) {
+        // Draw "Next: [Item Name]" at bottom of screen
+        GUI.Label(new Rect(x, y, 200f, 30f), "Next: " + itemNames[nextItem], style);
+    }
+}
+```
+
+### Use Cases
+
+- **Predict items** - Know what's coming next
+- **Strategy** - Decide when to take boxes
+- **Practice** - Learn item patterns
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct field reading via reflection
+- **Collision Handling**: None - read-only preview
+- **Performance**: Minimal - single field access

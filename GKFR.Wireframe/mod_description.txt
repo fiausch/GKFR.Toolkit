@@ -1,0 +1,165 @@
+# GKFR Wireframe Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.Wireframe.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F9** - Toggle wireframe overlay on/off
+- **F10** - Cycle view mode: All → Invisible walls → Death walls → All
+- **F12** - Toggle single-colour wireframe (all one color instead of color-coded)
+
+### View Modes
+
+**All Mode** - Every visible model and collider drawn as wireframe:
+- Visible meshes - cyan (configurable: modelColor)
+- Triggers (event zones) - orange (configurable: triggerColor)
+- Invisible walls - magenta (configurable: invisibleColor)
+- Walls - aqua (configurable: wallColor)
+- Road surfaces - gray (configurable: roadColor)
+- Vehicles - yellow (configurable: vehicleColor)
+- Other items - green (configurable: otherColor)
+
+**Invisible Walls Mode** - Only colliders with no visible mesh:
+- Shows out-of-bounds zones and invisible barriers
+
+**Death Walls Mode** - Only lethal colliders:
+- ColKill, ColKillHole, ColKillWater
+- Plus live kart physics lethal layers
+
+### Configuration
+Edit `BepInEx/config/gkfr.wireframe.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F1)
+- `General.ModeKey` - Key to cycle mode (default: F10)
+- `General.SolidColorKey` - Key for solid color toggle (default: F12)
+- `Render.DrawThroughGeometry` - Draw on top of geometry (default: true)
+- `Render.MaxMeshVerts` - Max vertices for full wireframe (default: 6000)
+- `Layers.DrawModels` - Draw visible meshes (default: true)
+- `Layers.DrawTriggers` - Draw triggers (default: true)
+- `Layers.DrawWalls` - Draw walls (default: true)
+- `Layers.DrawRoad` - Draw road (default: false)
+- `Layers.DrawVehicles` - Draw vehicles (default: false)
+- `Layers.DrawOther` - Draw other (default: true)
+- Color settings for each category
+
+## Code Explanation
+
+### How It Works
+
+The Wireframe mod:
+1. **Builds a cache** of all models and colliders in the scene
+2. **Generates wireframe lines** from mesh vertices or collider bounds
+3. **Draws using GL** in Camera.onPostRender callback
+
+### Cache Building
+
+```csharp
+void RebuildCache()
+{
+    // Models
+    if (drawModels.Value) {
+        Renderer[] renderers = Object.FindObjectsOfType<Renderer>();
+        foreach (var r in renderers) {
+            models.Add(BuildModelEntry(r));
+        }
+    }
+    
+    // Colliders
+    Collider[] all = Object.FindObjectsOfType<Collider>();
+    foreach (var c in all) {
+        colliders.Add(BuildColliderEntry(c));
+    }
+}
+```
+
+### Mesh to Wireframe
+
+Meshes are converted to edge lines:
+1. Get triangles array
+2. For each triangle, extract the 3 edges
+3. Use a HashSet to deduplicate shared edges
+4. Return array of line vertices
+
+```csharp
+static Vector3[] MeshEdges(Mesh m, Matrix4x4 l2w)
+{
+    HashSet<long> seen = new HashSet<long>();
+    List<Vector3> verts = new List<Vector3>();
+    
+    for (int i = 0; i < tris.Length; i += 3) {
+        int a = tris[i], b = tris[i+1], c = tris[i+2];
+        AddEdge(seen, verts, w, a, b);
+        AddEdge(seen, verts, w, b, c);
+        AddEdge(seen, verts, w, c, a);
+    }
+    
+    return verts.ToArray();
+}
+```
+
+### Collider to Wireframe
+
+Each collider type has a specific wireframe generator:
+- **BoxCollider** - 12 edges of the bounding box
+- **SphereCollider** - 3 circles (X, Y, Z planes)
+- **CapsuleCollider** - 2 circles + 4 lines connecting
+- **MeshCollider** - Mesh edges if simple enough, else bounds
+
+### Color Categories
+
+Colliders are assigned to categories based on:
+- Layer (ColKill, ColWall, etc.)
+- IsTrigger (event zones)
+- HasRenderer (visible vs invisible walls)
+
+Categories determine the color used:
+- CatDeath = red
+- CatTrigger = orange
+- CatInvisible = magenta
+- CatWall = aqua
+- CatRoad = gray
+- CatVehicle = yellow
+- CatOther = green
+
+### Drawing
+
+```csharp
+void OnPostRender(Camera cam)
+{
+    // Set up material for transparent lines
+    lineMat.SetPass(0);
+    
+    GL.PushMatrix();
+    GL.LoadProjectionMatrix(cam.projectionMatrix);
+    GL.LoadIdentity();
+    GL.MultMatrix(cam.worldToCameraMatrix);
+    
+    GL.Begin(GL.LINES);
+    foreach (var entry in models) {
+        Emit(entry);
+    }
+    foreach (var entry in colliders) {
+        if (ShouldDrawColliderAll(entry)) {
+            Emit(entry);
+        }
+    }
+    GL.End();
+    GL.PopMatrix();
+}
+```
+
+### Performance Optimization
+
+- Meshes with >6000 vertices draw as bounding box instead
+- Cache is refreshed every 2 seconds to catch dynamic changes
+- Disabled colliders/models are skipped
+
+## Technical Details
+
+- **Assembly**: Unity core (Renderer, Collider, GL)
+- **Patch Strategy**: None - direct object enumeration + GL drawing
+- **Collision Handling**: Reads collider properties (no modification)
+- **Performance**: O(n) where n = number of renderers + colliders

@@ -1,0 +1,110 @@
+# GKFR Max AI Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.MaxAI.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F7** - Toggle AI settings window
+
+### Usage in Window
+1. **Slider/Text Box** - Set maximum AI count (0-999)
+2. **Quick Presets** - Buttons for 0 AI, 3 AI, 7 AI, Unlimited (999)
+3. **Enabled** - Toggle checkbox to enable AI limiting
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.maxai.cfg`:
+- `General.Enabled` - Enable AI limiting (default: true)
+- `General.MaxAIPlayers` - Maximum AI players (default: 999)
+- `General.ToggleKey` - Key to toggle window (default: F1)
+
+## Code Explanation
+
+### How It Works
+
+The Max AI mod limits the number of AI players that spawn during race setup by:
+1. **Patching `NbLocalAisToCreate`** - Override the AI count value
+2. **Patching `GameMode.CreatePlayer`** - Count and block excess AI
+
+### The Two-Phase Approach
+
+**Phase 1: Override AI Count**
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(InGameGameMode), "NbLocalAisToCreate", MethodType.Getter)]
+static void OverrideLocalAICount(ref int __result)
+{
+    if (Plugin.Instance == null || !Plugin.Instance.Enabled) return;
+    
+    int originalCount = __result;
+    __result = Plugin.Instance.MaxAIPlayers;
+}
+```
+
+This sets the total AI count to the configured maximum.
+
+**Phase 2: Block Excess AI**
+```csharp
+[HarmonyPrefix]
+[HarmonyPatch(typeof(GameMode), "CreatePlayer")]
+static bool CountAndLimitAI(..., bool isAI, ...)
+{
+    if (!isAI) return true; // Always allow humans
+    
+    aiCount++;
+    if (aiCount > Plugin.Instance.MaxAIPlayers) {
+        aiCount--;
+        return false; // Block this AI
+    }
+    
+    return true; // Allow this AI
+}
+```
+
+This counts created AI and blocks any beyond the limit.
+
+### State Management
+
+```
+aiCount         - Tracks how many AI have been created
+Plugin.Instance.MaxAIPlayers - Configured maximum
+```
+
+The counter is reset on:
+- `InGameGameMode.Start()` - New race
+- `InGameGameMode.OnDestroy()` - Race end
+
+### Why Two Patches?
+
+Using both patches provides robust control:
+1. `NbLocalAisToCreate` - Changes the initial count
+2. `CreatePlayer` - Blocks specific AI if count was already set
+
+### UI Implementation
+
+```csharp
+void DrawSettingsWindow(int id)
+{
+    // Slider
+    GUILayout.Label("Maximum AI Players: " + MaxAIPlayers);
+    GUILayout.HorizontalSlider(...);
+    
+    // Text input
+    maxAIText = GUILayout.TextField(maxAIText);
+    if (GUILayout.Button("Apply", ...)) { ... }
+    
+    // Quick presets
+    if (GUILayout.Button("0 AI")) MaxAIPlayers = 0;
+    if (GUILayout.Button("3 AI")) MaxAIPlayers = 3;
+    if (GUILayout.Button("7 AI")) MaxAIPlayers = 7;
+}
+```
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix patches on NbLocalAisToCreate + CreatePlayer
+- **Collision Handling**: None - controls AI spawn count
+- **Performance**: O(1) - single integer comparison per AI

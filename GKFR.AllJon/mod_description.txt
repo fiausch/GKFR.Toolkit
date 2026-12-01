@@ -1,0 +1,111 @@
+# GKFR All Jon Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.AllJon.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F6** - Toggle All Jon on/off (no restart needed)
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.alljon.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F6)
+
+## Code Explanation
+
+### How It Works
+
+The All Jon mod replaces all AI racers with the Jon character by patching character assignment methods.
+
+### Harmony Patches
+
+**1. GameMode.CreatePlayer** - `AllJonPatch`
+```csharp
+[HarmonyPatch(typeof(GameMode), "CreatePlayer")]
+public class AllJonPatch
+{
+    [HarmonyPrefix]
+    public static bool Prefix(ref ECharacter _Character, ..., bool isAI, ...)
+    {
+        if (Plugin.Instance.Enabled)
+        {
+            _Character = ECharacter.JON;  // Replace AI character with Jon
+        }
+        return true;  // Continue with original method
+    }
+}
+```
+
+**2. PlayerBuilder.Build** - `PlayerBuilderPatch`
+```csharp
+[HarmonyPatch(typeof(PlayerBuilder), "Build")]
+public class PlayerBuilderPatch
+{
+    [HarmonyPrefix]
+    public static bool Prefix(ref int characterIndex)
+    {
+        if (Plugin.Instance.Enabled)
+        {
+            characterIndex = (int)ECharacter.JON;  // Force Jon index
+        }
+        return true;
+    }
+}
+```
+
+**3. Driver.SetCharacterID** - `DriverPatch`
+```csharp
+[HarmonyPatch(typeof(Driver), "SetCharacterID")]
+public class DriverPatch
+{
+    [HarmonyPrefix]
+    public static bool Prefix(ref int characterId)
+    {
+        if (Plugin.Instance.Enabled)
+        {
+            characterId = (int)ECharacter.JON;  // Force Jon ID
+            Debug.Log("[AllJon] Overriding character ID to Jon");
+        }
+        return true;
+    }
+}
+```
+
+### Why Multiple Patches?
+
+Different parts of the game set the character at different times:
+1. `GameMode.CreatePlayer` - When AI is first created
+2. `PlayerBuilder.Build` - When building player data
+3. `Driver.SetCharacterID` - When setting character on Driver component
+
+Multiple patches ensure Jon is used everywhere.
+
+### How ECharacter Works
+
+`ECharacter` is an enum with character IDs:
+- Jon = 0 (typically)
+- Other characters have different IDs
+
+The patch sets `_Character = ECharacter.JON` to force Jon.
+
+### Configuration
+
+The mod uses a simple toggle:
+- **Enabled** - When true, all AI become Jon
+- **ToggleKey** - F6 by default
+
+### Use Cases
+
+- **Fun modification** - All AI look the same (Jon)
+- **Testing** - Easier to distinguish players
+- **Aesthetic choice** - Prefer Jon's character model
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony Prefix patches on character assignment methods
+- **Collision Handling**: None - just character replacement
+- **Performance**: Negligible - single enum assignment per AI

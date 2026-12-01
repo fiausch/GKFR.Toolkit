@@ -1,0 +1,118 @@
+# GKFR Debug Item Spawner Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.DebugItemSpawner.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **Number keys 1-9** - Give specific item to yourself
+- **0** - Give all items
+- **R** - Reset all items (set to 0)
+
+### Items by Key
+| Key | Item Name       | Description                  |
+|-----|-----------------|------------------------------|
+| 1   | Pie             | Mushroom - speed boost       |
+| 2   | AutoLockPie     | Homing missile               |
+| 3   | Spring          | Jump boost                   |
+| 4   | Lasagna         | Banana - obstacle            |
+| 5   | Diamond         | Shield - block damage        |
+| 6   | UFO             | Green shell - wide spread    |
+| 7   | Nap             | Milkshake - blind opponents  |
+| 8   | Parfume         | Oil slick - spin out         |
+| 9   | Magic           | Star - invulnerability       |
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.debugitemspawner.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ResetKey` - Key to reset items (default: R)
+- `General.ResetAllKey` - Key to give all items (default: 0)
+
+## Code Explanation
+
+### How It Works
+
+The Debug Item Spawner directly manipulates the kart's `KartBonusMgr.m_ItemTab` array to set items.
+
+### Finding the Kart
+
+```csharp
+var gameMode = Singleton<GameManager>.Instance?.GameMode;
+foreach (var driver in gameMode.Drivers.Values) {
+    if (driver != null && driver.IsHuman && driver.Kart != null && driver.IsLocal) {
+        var kart = driver.Kart;
+        break;
+    }
+}
+```
+
+### Setting Items
+
+```csharp
+void SetItem(int itemIndex, int quantity)
+{
+    if (itemIndex == 0) {
+        // Give all items
+        for (int i = 0; i < itemTab.Length; i++) {
+            SetItemInSlot(i, (BonusCategory)(i+1), quantity);
+        }
+    } else {
+        // Set specific item (1-9 maps to indices 0-8)
+        SetItemInSlot(itemIndex - 1, (BonusCategory)itemIndex, quantity);
+    }
+}
+
+void SetItemInSlot(int slot, BonusCategory item, int quantity)
+{
+    var m_eItemField = AccessTools.Field(kartBonusType, "m_eItem");
+    var m_iQuantityField = AccessTools.Field(kartBonusType, "m_iQuantity");
+    
+    m_eItemField.SetValue(itemTab[slot], item);
+    m_iQuantityField.SetValue(itemTab[slot], quantity);
+}
+```
+
+### Item to Index Mapping
+
+GKFR items map to indices 0-8:
+- Index 0 = Pie (BonusCategory.Pie)
+- Index 1 = AutoLockPie
+- Index 2 = Spring
+- Index 3 = Lasagna
+- Index 4 = Diamond
+- Index 5 = UFO
+- Index 6 = Nap
+- Index 7 = Parfume
+- Index 8 = Magic
+
+### Why Direct Array Access?
+
+The game's item system uses:
+- `m_ItemTab` array of `KartBonus` objects
+- Each slot has `m_eItem` (type) and `m_iQuantity` (amount)
+
+By directly modifying this array, we bypass all game logic:
+- No animation waiting
+- No delivery logic
+- Instant item addition
+
+### Reset Logic
+
+```csharp
+void ResetItems()
+{
+    for (int i = 0; i < itemTab.Length; i++) {
+        m_eItemField.SetValue(itemTab[i], BonusCategory.None);
+        m_iQuantityField.SetValue(itemTab[i], 0);
+    }
+}
+```
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct array manipulation in Update()
+- **Collision Handling**: None
+- **Performance**: O(n) where n = number of item slots (typically 10)

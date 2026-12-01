@@ -1,0 +1,82 @@
+# GKFR NoAI Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.NoAI.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F6** - Toggle No AI on/off (no restart needed)
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.noai.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F6)
+
+## Code Explanation
+
+### How It Works
+
+The NoAI mod patches the `GameMode.CreatePlayer` method using Harmony to prevent AI drivers from being created during race setup. It also patches the results display to hide AI entries.
+
+### Harmony Patches
+
+1. **CreatePlayer Patch** - `NoAIPatch`
+   - Patches: `GameMode.CreatePlayer`
+   - Type: `Prefix` patch
+   - Logic: Returns `!isAI` when enabled, blocking AI driver creation
+   
+   ```csharp
+   public static bool Prefix(..., bool isAI, ...)
+   {
+       if (Plugin.Instance == null || !Plugin.Instance.Enabled)
+           return true; // Allow AI when disabled
+       return !isAI; // Disable AI when enabled
+   }
+   ```
+
+2. **Results Single Race Patch** - `ResultsSingleRacePatch`
+   - Patches: `MenuHDResultsLeaderboard.SetPlayerValuesSingleRace`
+   - Type: `Prefix` patch
+   - Logic: Hides result slots that don't have real player data
+   
+   ```csharp
+   public static bool Prefix(MenuHDResultsLeaderboard __instance, int i, RankingManager rankManager)
+   {
+       if (Plugin.Instance == null || !Plugin.Instance.Enabled)
+           return true;
+       
+       bool hasData = rankManager.GetRaceScoreData(i) != null;
+       if (hasData) return true; // Keep real player data
+   
+       // Hide slots without player data
+       var players = m_players field;
+       if (players[i] != null) players[i].Show(false);
+       return false; // Skip original method
+   }
+   ```
+
+3. **Results Grand Prix Patch** - `ResultsGrandPrixPatch`
+   - Same logic as single race but for championship results
+
+### Why Use Harmony?
+
+Harmony allows runtime code patching without modifying the original game assembly:
+- Patches are applied on `Awake()` when the plugin loads
+- Patches are removed on `OnDestroy()` or when disabled
+- Clean separation from game code - no risk of losing changes on updates
+
+### Runtime State
+
+The mod maintains a simple boolean state in `enabledEntry` that's bound to config:
+- Changes take effect immediately (no restart needed)
+- Toggle via F6 key or config file
+- Results filter only applies when enabled
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patched Types**: `GameMode`, `MenuHDResultsLeaderboard`
+- **Patch Strategy**: Prefix patches at method entry
+- **Collision Handling**: None - this mod doesn't interact with other mods

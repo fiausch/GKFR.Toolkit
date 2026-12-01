@@ -1,0 +1,104 @@
+# GKFR No Items Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.NoItems.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F6** - Toggle no-items on/off
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.noitems.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F11)
+- `General.DisableAllItems` - Disable all items completely (default: false)
+- `General.WhitelistItems` - Comma-separated list of allowed items (empty = all disabled)
+
+## Code Explanation
+
+### How It Works
+
+The No Items mod provides a framework for restricting which items item boxes can give. The current implementation contains **placeholder code** that logs the intended functionality but requires implementation of the item distribution system hook.
+
+### Current State
+
+The mod currently implements:
+```csharp
+void Update()
+{
+    if (Input.GetKeyDown(toggleKey.Value) && Enabled) {
+        noItemsActive = !noItemsActive;
+        Logger.LogInfo("No items " + (noItemsActive ? "on" : "off"));
+    }
+}
+```
+
+But the actual item restriction logic is commented out:
+```csharp
+// This would be implemented by hooking into the item distribution system
+// The actual implementation would need to patch the game's item spawning methods
+```
+
+### What Needs to Be Implemented
+
+To complete this mod, you would need to:
+
+1. **Patch the item distribution system** - Hook into `BoxBonusEntity` or `KartBonusMgr`
+2. **Filter items based on configuration**:
+   - If `DisableAllItems` = true: Give no items (or only item box)
+   - If `WhitelistItems` has values: Only allow specified items
+   - Otherwise: Use vanilla item distribution
+
+3. **Implementation example**:
+   ```csharp
+   [HarmonyPostfix]
+   [HarmonyPatch(typeof(KartBonusMgr), "DoSetItem")]
+   static void FilterItems(KartBonusMgr __instance, int driverId, byte byteItem, ...)
+   {
+       if (!noItemsActive || !Enabled) return;
+       
+       if (disableAllItems.Value) {
+           // Don't give any item
+           return;
+       }
+       
+       // Check whitelist
+       string[] allowedItems = whitelistItems.Value.Split(',');
+       if (allowedItems.Length > 0) {
+           // Only give items in whitelist
+       }
+   }
+   ```
+
+### Configuration Options
+
+- **DisableAllItems** (default: false)
+  - When true: No items are given from item boxes
+  - When false: Use whitelist filtering
+
+- **WhitelistItems** (default: empty string)
+  - Comma-separated list of item names to allow
+  - Example: "Pie,Spring,Diamond" allows only those three items
+  - Empty string means all items are disabled
+
+### Potential Uses
+
+- **Practice mode** - Practice driving without items
+- **Time trials** - No interference from items
+- **Custom item rules** - Create unique item distributions
+- **Testing** - Test specific item scenarios
+
+### Notes
+
+- This mod requires implementation of item system hooks
+- The item distribution system uses `BoxBonusEntity.GiveRandomItemToKart`
+- Consider using Harmony to patch this method for item filtering
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Pending - needs Harmony patch on item spawning
+- **Collision Handling**: Not applicable
+- **Performance**: Negligible when unused

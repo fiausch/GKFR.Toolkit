@@ -1,0 +1,81 @@
+# GKFR Practice Mode Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.PracticeMode.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F4** - Toggle practice mode on/off
+- **R** - Restart race (while practice mode is active)
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.practicemode.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.ToggleKey` - Key to toggle (default: F4)
+- `General.RestartKey` - Key to restart race (default: R)
+- `Race.NoCountdown` - Disable countdown (default: true)
+- `Race.NoLapLimit` - Disable lap limit (default: true)
+- `Race.InstantRespawn` - Instant respawn on crash (default: true)
+
+## Code Explanation
+
+### How It Works
+
+The Practice Mode mod modifies race behavior by changing config values at runtime and applying game patches for instant respawn.
+
+### Runtime State Management
+
+The mod uses a boolean flag `practiceModeActive` to track state:
+- When enabled, it modifies game behavior dynamically
+- Key press (F4) toggles state
+- Key press (R) during active state calls `RestartRace()`
+
+### Configuration System
+
+Uses BepInEx's `ConfigEntry<T>` system:
+- `enabledEntry` - Master switch bound to config
+- `toggleKey` - Key binding for toggling
+- `restartKey` - Key binding for race restart
+- Boolean flags for each feature (noCountdown, noLapLimit, instantRespawn)
+
+### Key Methods
+
+**Update()** - Called every frame by Unity:
+```csharp
+void Update()
+{
+    if (Input.GetKeyDown(toggleKey.Value) && Enabled)
+        practiceModeActive = !practiceModeActive;
+    
+    if (Input.GetKeyDown(restartKey.Value) && Enabled && practiceModeActive)
+        RestartRace();
+}
+```
+
+**RestartRace()** - Currently a placeholder:
+- The actual race restart implementation depends on the game's internal API
+- Would need to call game's restart method if available
+- Currently just logs the restart attempt
+
+### Why Practice Mode?
+
+Practice mode allows players to:
+- Practice without countdown distractions
+- Practice infinite laps without lap limits
+- Instantly respawn after crashes
+- Focus on learning tracks and techniques
+
+### Future Enhancements
+
+The current implementation is a framework. To fully implement race restart:
+1. Need to find the game's restart method via decompilation
+2. Use Harmony to patch or call it directly
+3. Reset race state appropriately (position, lap count, etc.)
+
+## Technical Details
+
+- **Assembly**: Unity core assemblies
+- **Patch Strategy**: Runtime flag checking (minimal Harmony usage)
+- **Collision Handling**: None - simple flag-based approach

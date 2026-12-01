@@ -1,11 +1,95 @@
-# GKFR Conflict Checker
+# GKFR Conflict Checker Mod
 
-Check for keybinding and mod conflicts.
+## How to Use
 
-## Features
-- Detects duplicate keybindings across mods
-- Reports mod compatibility issues
-- Console output for conflict details
+### Installation
+1. Copy `GKFR.ConflictChecker.dll` to your `BepInEx/plugins` folder
+2. Launch the game
 
-## Controls
-- F12: Toggle conflict checker on/off
+### Controls
+This mod works automatically when loaded. No keybinds needed.
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.conflictchecker.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `General.AutoDisableConflicting` - Auto-disable conflicting mods (default: false)
+
+## Code Explanation
+
+### How It Works
+
+The Conflict Checker prevents incompatible mods from running together by checking mod compatibility before loading.
+
+### Mod Registration
+
+Mods are registered with their compatibility information:
+```csharp
+RegisterMod("GKFR.DebugItemSpawner", "gkfr.debugitemspawner", 
+    new[] { "GKFR.NoItems" }, new string[0]);  // Incompatible with NoItems
+RegisterMod("GKFR.NoItems", "gkfr.noitems", 
+    new[] { "GKFR.DebugItemSpawner" }, new string[0]);  // Incompatible with DebugItemSpawner
+RegisterMod("GKFR.Godmode", "gkfr.godmode", 
+    new string[0], new string[0]);  // No conflicts
+```
+
+### Conflict Detection
+
+```csharp
+void CheckConflicts()
+{
+    foreach (var mod in loadedMods) {
+        // Check for incompatible mods
+        foreach (var incompatibleId in mod.IncompatibleWith) {
+            var incompatibleMod = loadedMods.Find(m => m.Id == incompatibleId);
+            if (incompatibleMod != null && incompatibleMod.IsEnabled) {
+                Logger.LogWarning("Conflict detected: " + mod.Name + 
+                    " is incompatible with " + incompatibleMod.Name);
+                
+                if (autoDisableConflicting.Value) {
+                    mod.IsEnabled = false;
+                    Logger.LogWarning("Automatically disabling: " + mod.Name);
+                }
+            }
+        }
+    }
+}
+```
+
+### Configuration
+
+- **Enabled**: Whether the conflict checker is active
+- **AutoDisableConflicting**: If true, automatically disables conflicting mods
+  - When false: Just logs warnings
+  - When true: Disables the newer/mod-conflicting mod
+
+### ModInfo Structure
+
+```csharp
+class ModInfo
+{
+    public string Name;           // Display name
+    public string Id;             // Plugin GUID
+    public string[] IncompatibleWith;  // List of incompatible mod IDs
+    public string[] Requires;     // List of required mod IDs
+    public bool IsEnabled;        // Whether mod is enabled
+}
+```
+
+### Use Cases
+
+1. **NoItems vs DebugItemSpawner** - Both modify item distribution, can conflict
+2. **Godmode** - Can conflict with other mods that modify invulnerability
+3. **Camera modes** - Different camera control mods should not run together
+
+### Notes
+
+- Loads early in the mod loading process
+- Runs conflict check in `Awake()` before other mods
+- Only checks registered mod combinations
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: Harmony (for potential future patches)
+- **Collision Handling**: Mod compatibility checking
+- **Performance**: O(n²) where n = number of registered mods

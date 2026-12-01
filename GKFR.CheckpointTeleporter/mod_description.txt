@@ -1,0 +1,108 @@
+# GKFR Checkpoint Teleporter Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.CheckpointTeleporter.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+
+### Controls
+- **F7** - Teleport to start checkpoint
+- **F8** - Teleport to last checkpoint
+- **F9** - Teleport to next checkpoint
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.checkpointteleporter.cfg`:
+- `General.Enabled` - Master switch (default: true)
+- `Teleport.ToStartKey` - Key to teleport to start (default: F1)
+- `Teleport.ToLastKey` - Key to teleport to last checkpoint (default: F1)
+- `Teleport.ToNextKey` - Key to teleport to next checkpoint (default: F1)
+
+## Code Explanation
+
+### How It Works
+
+The Checkpoint Teleporter mod provides placeholder implementations for checkpoint-based teleportation using the game's `RaceStats` system.
+
+### Current Implementation Status
+
+The mod currently contains **placeholder code** - it logs the intended action but does not yet perform actual teleportation:
+
+```csharp
+void TeleportToStart(Driver driver)
+{
+    Logger.LogInfo("Teleporting to start checkpoint");
+    // Implementation would call RaceStats methods to teleport to start
+    // This is a placeholder - actual implementation depends on game's API
+}
+
+void TeleportToLastCheckpoint(Driver driver)
+{
+    Logger.LogInfo("Teleporting to last checkpoint");
+    // Implementation would call RaceStats methods to teleport to last checkpoint
+}
+
+void TeleportToNextCheckpoint(Driver driver)
+{
+    Logger.LogInfo("Teleporting to next checkpoint");
+    // Implementation would call RaceStats methods to teleport to next checkpoint
+}
+```
+
+### What's Needed for Full Implementation
+
+To complete this mod, you would need to:
+
+1. **Find the RaceStats API** for teleportation:
+   - `RaceStats.GetCheckpointPosition(int index)` - Get world position of checkpoint
+   - `RaceStats.SetPosition(Vector3)` - Set kart position
+   - `RaceStats.SetLapData(int lap, float progress)` - Set lap and progress
+
+2. **Implement the teleportation**:
+   ```csharp
+   void TeleportToCheckpoint(Driver driver, int checkpointIndex)
+   {
+       // Get checkpoint position
+       Vector3 position = GetCheckpointPosition(checkpointIndex);
+       
+       // Set kart position
+       driver.Kart.transform.position = position;
+       
+       // Reset kart physics
+       var body = driver.Kart.GetVehiclePhysic().GetVehicleBody();
+       body.velocity = Vector3.zero;
+       body.angularVelocity = Vector3.zero;
+       
+       // Update race stats
+       driver.Kart.RaceStats.SetCurrentCheckpoint(checkpointIndex);
+   }
+   ```
+
+### Potential Uses
+
+Once fully implemented, checkpoint teleportation enables:
+- **Practice mode** - Skip to specific checkpoints
+- **Testing** - Rapidly test track sections
+- **Speedruns** - Practice specific corners
+- **Debugging** - Reproduce specific track scenarios
+
+### RaceStats API (Potential)
+
+The game's `RaceStats` class likely provides:
+- `GetCheckpointPosition(index)` - World position of checkpoint
+- `GetNbCheckpoint()` - Total checkpoints
+- `GetCurrentCheckpoint()` - Current checkpoint index
+- `SetCurrentCheckpoint(index)` - Set checkpoint
+
+### Notes
+
+- This mod requires decompilation to find the exact RaceStats API
+- Teleportation must preserve kart physics (velocity, rotation)
+- Lap progress may need to be updated to match checkpoint
+
+## Technical Details
+
+- **Assembly**: GKFRAssembly-CSharp.dll
+- **Patch Strategy**: None - direct method calls (pending implementation)
+- **Collision Handling**: Not applicable
+- **Performance**: Negligible when unused

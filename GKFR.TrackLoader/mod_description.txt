@@ -1,0 +1,153 @@
+# GKFR Track Loader Mod
+
+## How to Use
+
+### Installation
+1. Copy `GKFR.TrackLoader.dll` to your `BepInEx/plugins` folder
+2. Launch the game
+3. Create a `./CustomTracks` folder next to the game executable
+4. Place your custom Unity scene files (.unity) in this folder
+
+### Supported Files
+- **Unity Scenes** - .unity files for custom tracks
+- Track names are auto-detected from file names
+
+### Auto-Detection
+The mod auto-detects track mappings from file names:
+- **Pattern**: `E1C1`, `E4C3` (EpisodexCircuit format)
+- **Names**: Any file name that matches original track names
+
+### Manual Mapping
+Add mappings via code or configuration file:
+```csharp
+// Example (in code)
+TrackLoader.AddTrackMapping("OriginalTrack", "./CustomTracks/MyTrack.unity");
+```
+
+### Configuration
+Edit `BepInEx/config/com.gkfr.trackloader.cfg`:
+- `General.Enabled` - Master switch (default: false)
+- `General.CustomTracksPath` - Path to custom tracks (default: ./CustomTracks)
+- `General.AutoLoadMappings` - Auto-detect mappings (default: true)
+
+## Code Explanation
+
+### How It Works
+
+The Track Loader mod patches Unity's scene loading to substitute custom track scenes.
+
+### Patches Applied
+
+1. **SceneManager.LoadScene(string)** - Synchronous scene loading
+2. **SceneManager.LoadSceneAsync(string)** - Async scene loading with loading screens
+
+### Key Methods
+
+**TryGetCustomScene**
+
+```csharp
+public static bool TryGetCustomScene(string originalSceneName, out string customScenePath)
+{
+    customScenePath = null;
+    
+    var instance = GetPluginInstance();
+    if (instance == null || !instance.Enabled) {
+        return false;
+    }
+    
+    if (trackMappings.TryGetValue(originalSceneName, out string mappedPath)) {
+        customScenePath = mappedPath;
+        return true;
+    }
+    
+    return false;
+}
+```
+
+**LoadTrackMappings**
+
+```csharp
+void LoadTrackMappings()
+{
+    string path = customTracksPath.Value;
+    
+    if (!Directory.Exists(path)) {
+        Logger.LogWarning("Custom tracks directory does not exist: " + path);
+        return;
+    }
+    
+    string[] unityFiles = Directory.GetFiles(path, "*.unity", SearchOption.AllDirectories);
+    
+    foreach (var file in unityFiles) {
+        string relativePath = file.Substring(path.Length).TrimStart(Path.DirectorySeparatorChar);
+        string sceneName = Path.GetFileNameWithoutExtension(file);
+        
+        // Auto-detect pattern: E1C1, E4C3
+        if (sceneName.Length == 4 && char.IsUpper(sceneName[0]) && 
+            char.IsDigit(sceneName[1]) && sceneName[2] == 'C') {
+            trackMappings[sceneName] = file;
+            Logger.LogInfo("Mapped track: " + sceneName + " -> " + relativePath);
+        } else {
+            // Direct name matching
+            trackMappings[sceneName] = file;
+            Logger.LogInfo("Added track mapping: " + sceneName + " -> " + relativePath);
+        }
+    }
+}
+```
+
+**Patch Scene Loading**
+
+```csharp
+public static bool LoadScenePrefix(string sceneName)
+{
+    if (TryGetCustomScene(sceneName, out string customPath)) {
+        try {
+            Plugin.PublicLogger.LogInfo("Loading custom track: " + sceneName + " from " + customPath);
+            
+            // NOTE: Loading Unity scenes at runtime requires AssetBundles
+            // This is a simplified placeholder - actual implementation needs:
+            // 1. AssetBundle.LoadFromFile
+            // 2. SceneManager.LoadSceneAsync with loaded scene
+            // 3. Handle dependencies
+            
+            Plugin.PublicLogger.LogWarning("Custom track loading requires Unity AssetBundles. Using original track for now.");
+            return true;  // Continue with original method
+        } catch (Exception ex) {
+            Plugin.PublicLogger.LogWarning("Failed to load custom scene: " + ex.Message);
+        }
+    }
+    
+    return true;  // Continue with original method
+}
+```
+
+### Current Limitations
+
+**Important**: Loading Unity scenes at runtime is complex:
+- Requires Unity AssetBundles for proper scene loading
+- Full implementation needs AssetBundle packaging
+- Current version shows placeholder and falls back to original
+
+### Future Implementation
+
+To fully implement track loading, you would need:
+1. Package custom scenes into AssetBundles
+2. Use `AssetBundle.LoadFromFile` to load AssetBundles
+3. Use `SceneManager.LoadSceneAsync` with loaded scene
+4. Handle scene dependencies and references
+
+### Why Patch Scene Loading?
+
+Patching allows:
+- No source code changes to game
+- Dynamic track switching
+- Multiple custom tracks supported
+- Fallback to original if custom not found
+
+## Technical Details
+
+- **Assembly**: Unity core (SceneManager)
+- **Patch Strategy**: Harmony Prefix on scene loading methods
+- **Collision Handling**: None - just scene substitution
+- **Performance**: O(1) dictionary lookup
