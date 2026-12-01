@@ -109,8 +109,6 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
     - F3 toggles lap times overlay on/off
     - Displays race standings on the right side of screen
 
-### New Mods
-
 21. **Lobby Scanner Mod**
     - Scans servers for available lobbies
     - F9 toggle scanner, F10 manual scan
@@ -186,16 +184,3 @@ Each mod has its own configuration file in BepInEx/config/:
 - Test each mod individually before combining
 - Configuration changes may require restart or runtime toggle
 - See individual HOW_TO_USE.txt files for more details
-
-## GKFR Item Types
-
-GKFR uses different item names than other kart games:
-- 1: Pie (mushroom)
-- 2: AutoLockPie
-- 3: Spring
-- 4: Lasagna (banana)
-- 5: Diamond
-- 6: UFO
-- 7: Nap (milkshake)
-- 8: Parfume
-- 9: Magic (star)
