@@ -107,8 +107,6 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
     - Speed, boost level, drift charge, gear, slipstream overlay
     - F3 toggles telemetry HUD on/off
 
-### New Mods
-
 21. **Lobby Scanner Mod**
     - Scans servers for available lobbies
     - F9 toggle scanner, F10 manual scan
