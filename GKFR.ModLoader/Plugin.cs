@@ -1,286 +1,74 @@
 using System;
-using System.IO;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Configuration;
+using BepInEx.Logging;
 using HarmonyLib;
-using UnityEngine;
 
 namespace GKFR.ModLoader
 {
+    internal static class Settings
+    {
+        public static ConfigEntry<string> LastFolder;
+        public static ConfigEntry<bool> CopyOnLoad;
+        public static ConfigEntry<bool> UseNativeDialog;
+        public static ConfigEntry<bool> AllowDragDrop;
+        public static ConfigEntry<int> LogBufferSize;
+        public static ConfigEntry<bool> UseGameButtonSprite;
+        public static ConfigEntry<string> TextColor;
+        public static ConfigEntry<string> AccentColor;
+        public static ConfigEntry<string> PanelColor;
+        public static ConfigEntry<string> GoldColor;
+    }
+
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.modloader";
         public const string PluginName = "Tera GKFR Mod Loader";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "2.1.0";
 
-        ConfigEntry<KeyCode> toggleKey;
-        Rect windowRect = new Rect(36f, 70f, 520f, 520f);
-        Vector2 scroll;
-        bool windowOpen;
-        bool cursorWasVisible;
-        CursorLockMode previousLock;
+        internal static ManualLogSource Log;
+        internal static Plugin Instance;
 
         void Awake()
         {
-            toggleKey = Config.Bind("General", "ToggleKey", KeyCode.F1, "Opens or closes the mod loader.");
+            Instance = this;
+            Log = Logger;
+
+            Settings.LastFolder = Config.Bind("Load dialog", "LastFolder", "",
+                "Folder the in-game 'Load mod' dialog opens in. Updated automatically.");
+            Settings.CopyOnLoad = Config.Bind("Load dialog", "CopyToPlugins", true,
+                "Copy a DLL chosen in the load dialog into BepInEx/plugins so it also loads on the next launch.");
+            Settings.UseNativeDialog = Config.Bind("Load dialog", "UseSystemDialog", true,
+                "LOAD MOD... opens the operating system's file dialog. Set to false to open the in-game browser instead.");
+            Settings.AllowDragDrop = Config.Bind("Load dialog", "AllowDragAndDrop", true,
+                "Allow dropping .dll files onto the game window while the main menu is open.");
+            Settings.LogBufferSize = Config.Bind("Logs", "BufferLines", 600,
+                "How many recent BepInEx log lines the in-game Logs tab keeps.");
+            Settings.UseGameButtonSprite = Config.Bind("Theme", "UseGameButtonArt", true,
+                "Use the artwork of the game's own main menu buttons for buttons (only when it can be stretched safely). Set to false for flat colours.");
+            Settings.TextColor = Config.Bind("Theme", "TextColor", "#FFF5D1", "Main text colour.");
+            Settings.AccentColor = Config.Bind("Theme", "AccentColor", "#FF8C1F", "Highlight colour of buttons and the selected row.");
+            Settings.PanelColor = Config.Bind("Theme", "PanelColor", "#2A1409", "Background colour of the screen.");
+            Settings.GoldColor = Config.Bind("Theme", "TitleColor", "#FFD147", "Colour of titles and pressed buttons.");
+
+            LogBuffer.Install(Settings.LogBufferSize.Value);
             new Harmony(PluginGuid).PatchAll();
-            Logger.LogInfo("Tera GKFR Mod Loader ready (optional). Press F1 to toggle plugin management window.");
+            Logger.LogInfo(PluginName + " " + PluginVersion + " ready: open it from the MOD LOADER button on the main menu.");
         }
 
         void Update()
         {
-            if (Input.GetKeyDown(toggleKey.Value))
+            string[] files = NativeWindow.TakeDropped();
+            if (files != null && Settings.AllowDragDrop.Value)
             {
-                SetWindowOpen(!windowOpen);
+                ModLoaderScreen.OnFilesDropped(files);
             }
         }
 
-        void OnGUI()
+        void OnDestroy()
         {
-            if (!windowOpen)
-            {
-                return;
-            }
-
-            GarfieldTheme.Ensure();
-            GUISkin previous = GUI.skin;
-            GUI.skin = GarfieldTheme.Skin;
-            windowRect = GUI.Window(0x474B4652, windowRect, DrawWindow, "GARFIELD KART  ·  MODS");
-            GUI.skin = previous;
-        }
-
-        void DrawWindow(int id)
-        {
-            GUILayout.Label("GKFR mod loader - Optional plugin manager. F1 toggles this window.");
-            GUILayout.Space(6f);
-
-            scroll = GUILayout.BeginScrollView(scroll, GUILayout.ExpandHeight(true));
-
-            GUILayout.Label("GKFR mods (legacy registration)");
-            var mods = GkfrModRegistry.Mods;
-            if (mods.Count == 0)
-            {
-                GUILayout.Label("No legacy GKFR mods registered (all mods are now standalone).");
-            }
-            else
-            {
-                for (int i = 0; i < mods.Count; i++)
-                {
-                    DrawMod(mods[i]);
-                }
-            }
-
-            GUILayout.Space(12f);
-            GUILayout.Label("BepInEx / plugins (standalone mods)");
-            DrawPluginFolder();
-
-            GUILayout.EndScrollView();
-
-            GUILayout.Space(8f);
-            if (GUILayout.Button("Close"))
-            {
-                SetWindowOpen(false);
-            }
-
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 28f));
-        }
-
-        static void DrawMod(IGkfrMod mod)
-        {
-            GUILayout.BeginVertical(GUI.skin.box);
-            bool next = GUILayout.Toggle(mod.Enabled, "  " + mod.DisplayName);
-            if (next != mod.Enabled)
-            {
-                mod.Enabled = next;
-            }
-
-            if (!string.IsNullOrEmpty(mod.Description))
-            {
-                GUILayout.Label(mod.Description);
-            }
-
-            if (mod is IGkfrModSettings settings)
-            {
-                GUILayout.Space(4f);
-                settings.DrawExtraGui();
-            }
-
-            GUILayout.EndVertical();
-            GUILayout.Space(6f);
-        }
-
-        void DrawPluginFolder()
-        {
-            string pluginPath = Paths.PluginPath;
-            if (string.IsNullOrEmpty(pluginPath) || !Directory.Exists(pluginPath))
-            {
-                GUILayout.Label("Could not find BepInEx/plugins.");
-                return;
-            }
-
-            GUILayout.Label("These plugins work independently without requiring the mod loader.");
-            GUILayout.Space(4f);
-
-            string[] files = Directory.GetFiles(pluginPath, "*.dll", SearchOption.AllDirectories);
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            int shown = 0;
-            for (int i = 0; i < files.Length; i++)
-            {
-                string file = files[i];
-                string name = Path.GetFileName(file);
-                if (!name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
-                    !name.EndsWith(".dll.disabled", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (name.IndexOf("GKFR.ModLoader", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    GUILayout.Label("  " + name + "  (this loader, optional)");
-                    shown++;
-                    continue;
-                }
-
-                bool fileEnabled = name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
-                PluginInfo loaded = FindLoaded(file);
-                IGkfrMod registered = FindRegistered(loaded);
-                bool runtimeOn = registered != null ? registered.Enabled : (loaded != null && loaded.Instance != null && loaded.Instance.enabled);
-                bool shownOn = fileEnabled && runtimeOn;
-                bool next = GUILayout.Toggle(shownOn, "  " + StripDisabledSuffix(name));
-                shown++;
-                if (next == shownOn)
-                {
-                    continue;
-                }
-
-                TogglePlugin(file, loaded, registered, next);
-            }
-
-            if (shown == 0)
-            {
-                GUILayout.Label("No plugin DLLs found.");
-            }
-        }
-
-        void TogglePlugin(string file, PluginInfo loaded, IGkfrMod registered, bool enable)
-        {
-            // Try to toggle via registry if it's a legacy GKFR mod
-            if (registered != null)
-            {
-                registered.Enabled = enable;
-            }
-
-            // Try to toggle the BepInEx plugin instance directly
-            if (loaded != null && loaded.Instance != null)
-            {
-                loaded.Instance.enabled = enable;
-            }
-
-            // Toggle the file by renaming
-            try
-            {
-                if (enable && file.EndsWith(".dll.disabled", StringComparison.OrdinalIgnoreCase))
-                {
-                    string dest = file.Substring(0, file.Length - ".disabled".Length);
-                    if (!File.Exists(dest))
-                    {
-                        File.Move(file, dest);
-                    }
-                    Logger.LogInfo("Enabled plugin file " + Path.GetFileName(dest) + ". Restart if it was not loaded this session.");
-                }
-                else if (!enable && file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && !file.EndsWith(".dll.disabled", StringComparison.OrdinalIgnoreCase))
-                {
-                    string dest = file + ".disabled";
-                    if (!File.Exists(dest))
-                    {
-                        File.Move(file, dest);
-                    }
-                    Logger.LogInfo("Disabled plugin file " + Path.GetFileName(file) + ".");
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning("Could not rename plugin file (it stays loaded until restart): " + ex.Message);
-            }
-        }
-
-        static string StripDisabledSuffix(string name)
-        {
-            if (name.EndsWith(".dll.disabled", StringComparison.OrdinalIgnoreCase))
-            {
-                return name.Substring(0, name.Length - ".disabled".Length) + "  (disabled file)";
-            }
-
-            return name;
-        }
-
-        static PluginInfo FindLoaded(string file)
-        {
-            string full = Path.GetFullPath(file);
-            foreach (var pair in Chainloader.PluginInfos)
-            {
-                PluginInfo info = pair.Value;
-                if (info == null || string.IsNullOrEmpty(info.Location))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    if (string.Equals(Path.GetFullPath(info.Location), full, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return info;
-                    }
-                }
-                catch
-                {
-                }
-            }
-
-            return null;
-        }
-
-        static IGkfrMod FindRegistered(PluginInfo info)
-        {
-            if (info == null)
-            {
-                return null;
-            }
-
-            var mods = GkfrModRegistry.Mods;
-            for (int i = 0; i < mods.Count; i++)
-            {
-                if (mods[i].Id == info.Metadata.GUID)
-                {
-                    return mods[i];
-                }
-            }
-
-            return null;
-        }
-
-        void SetWindowOpen(bool open)
-        {
-            if (open == windowOpen)
-            {
-                return;
-            }
-
-            windowOpen = open;
-            if (open)
-            {
-                cursorWasVisible = Cursor.visible;
-                previousLock = Cursor.lockState;
-                Cursor.visible = true;
-                Cursor.lockState = CursorLockMode.None;
-            }
-            else
-            {
-                Cursor.visible = cursorWasVisible;
-                Cursor.lockState = previousLock;
-            }
+            LogBuffer.Uninstall();
         }
 
         public static string FormatRaceMs(int ms)

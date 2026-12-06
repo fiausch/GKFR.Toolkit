@@ -1,156 +1,20 @@
-# GKFR Mod Loader Mod
+# GKFR Mod Loader
 
-## How to Use
+An in-game mod manager that lives in the main menu (MOD LOADER, between CREDITS and QUIT).
+It reuses the game's fonts and button art and is fully controller/keyboard navigable.
 
-### Installation
-1. Copy `GKFR.ModLoader.dll` to your `BepInEx/plugins` folder
-2. Launch the game
+## Features
+- Mods tab: list with status, search, filter, refresh, details (ID, version, file, size, dependencies)
+- Enable / disable at runtime, hot reload, unload (removes Harmony patches), remove (recoverable)
+- LOAD MOD...: in-game file browser to load a .dll into the running game
+- Logs tab: live BepInEx log with level filter, paging, copy and save
+- Tools tab: bulk enable/disable, mod list / patch list / log / menu UI hierarchy / full report dumps,
+  copy mod list to clipboard, open folders
 
-### Controls
-- **F1** - Toggle mod loader window on/off
+## Compatibility
+IGkfrMod, IGkfrModSettings, GkfrModRegistry and Plugin.FormatRaceMs / FormatSignedMs are unchanged, so
+mods that reference GKFR.ModLoader keep working. The old IMGUI window and F1 hotkey are gone; the
+DrawExtraGui hook of IGkfrModSettings is no longer drawn anywhere.
 
-### Features
-The Mod Loader provides:
-1. **Legacy GKFR Mod Management** - Enable/disable legacy GKFR mods
-2. **Standalone Plugin Management** - Enable/disable standalone BepInEx plugins
-3. **Runtime Toggle** - Enable/disable plugins without restarting
-
-### Usage in Window
-- **GKFR mods** - Shows registered GKFR mods with enable/disable toggles
-- **BepInEx plugins** - Shows all .dll files in BepInEx/plugins folder
-- **Toggle checkboxes** - Enable/disable mods/plugins
-- **Close button** - Hide the window
-
-### Configuration
-Edit `BepInEx/config/com.gkfr.modloader.cfg`:
-- `General.ToggleKey` - Key to toggle window (default: F1)
-
-## Code Explanation
-
-### How It Works
-
-The Mod Loader creates a window that shows all mods and allows runtime enable/disable.
-
-### Mod Display - DrawWindow
-
-```csharp
-void DrawWindow(int id)
-{
-    // Legacy GKFR mods
-    var mods = GkfrModRegistry.Mods;
-    for (int i = 0; i < mods.Count; i++) {
-        DrawMod(mods[i]);
-    }
-    
-    // Standalone BepInEx plugins
-    DrawPluginFolder();
-}
-```
-
-### Drawing a Mod
-
-```csharp
-static void DrawMod(IGkfrMod mod)
-{
-    GUILayout.BeginVertical(GUI.skin.box);
-    bool next = GUILayout.Toggle(mod.Enabled, "  " + mod.DisplayName);
-    if (next != mod.Enabled) {
-        mod.Enabled = next;  // Toggle enabled state
-    }
-    
-    GUILayout.Label(mod.Description);  // Show description
-    
-    if (mod is IGkfrModSettings settings) {
-        settings.DrawExtraGui();  // Extra UI if available
-    }
-    
-    GUILayout.EndVertical();
-}
-```
-
-### Plugin Folder Display
-
-```csharp
-void DrawPluginFolder()
-{
-    string pluginPath = Paths.PluginPath;
-    string[] files = Directory.GetFiles(pluginPath, "*.dll", SearchOption.AllDirectories);
-    
-    for (int i = 0; i < files.Length; i++) {
-        string file = files[i];
-        string name = Path.GetFileName(file);
-        
-        // Find if plugin is loaded
-        PluginInfo loaded = FindLoaded(file);
-        IGkfrMod registered = FindRegistered(loaded);
-        
-        // Show with toggle
-        bool shownOn = fileEnabled && runtimeOn;
-        bool next = GUILayout.Toggle(shownOn, "  " + name);
-        
-        if (next != shownOn) {
-            TogglePlugin(file, loaded, registered, next);
-        }
-    }
-}
-```
-
-### Toggling a Plugin
-
-```csharp
-void TogglePlugin(string file, PluginInfo loaded, IGkfrMod registered, bool enable)
-{
-    // Try legacy GKFR mod
-    if (registered != null) {
-        registered.Enabled = enable;
-    }
-    
-    // Try BepInEx plugin
-    if (loaded != null && loaded.Instance != null) {
-        loaded.Instance.enabled = enable;
-    }
-    
-    // Rename file (.dll <-> .dll.disabled)
-    if (enable && file.EndsWith(".dll.disabled")) {
-        File.Move(file, file.Substring(0, ".disabled".Length));
-    } else if (!enable && file.EndsWith(".dll")) {
-        File.Move(file, file + ".disabled");
-    }
-}
-```
-
-### Finding Loaded Plugins
-
-```csharp
-static PluginInfo FindLoaded(string file)
-{
-    foreach (var pair in Chainloader.PluginInfos) {
-        PluginInfo info = pair.Value;
-        if (string.Equals(Path.GetFullPath(info.Location), 
-            Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)) {
-            return info;
-        }
-    }
-    return null;
-}
-```
-
-### Why Runtime Toggle?
-
-Runtime toggle allows:
-- Quick testing of mods without restart
-- Disabling problematic mods from menu
-- Experimenting with different mod combinations
-
-### Notes
-
-- Mod Loader is **optional** - mods work without it
-- Some mods may not support runtime toggling
-- File renaming requires restart to take effect
-
-## Technical Details
-
-- **Assembly**: BepInEx, Unity
-- **Patch Strategy**: Harmony (optional)
-- **Collision Handling**: None - UI-only mod management
-- **Performance**: O(n) where n = number of plugins
+## Installation
+Copy GKFR.ModLoader.dll to BepInEx/plugins.

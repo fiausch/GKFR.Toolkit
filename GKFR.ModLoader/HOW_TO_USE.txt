@@ -1,29 +1,39 @@
-# Mod Loader Mod
+# Mod Loader
 
 ## Description
-Optional in-game plugin manager window. Press F1 to toggle.
+An in-game mod manager built into the main menu. A MOD LOADER button sits between CREDITS and QUIT and
+opens a screen that uses the game's own fonts and button art. No separate window, no hotkey.
 
 ## Installation
-1. Copy GKFR.ModLoader.dll to your BepInEx/plugins folder
-2. Launch the game
+1. Copy GKFR.ModLoader.dll to BepInEx/plugins
+2. Launch the game and pick MOD LOADER on the main menu
 
-## How to Use
-1. Press F1 to open the mod loader window
-2. The window shows:
-   - Legacy GKFR mods (optional registration)
-   - BepInEx plugins in the plugins folder
-3. Click mod names to toggle them on/off
-4. Drag window to move it around
+## Controls
+Works with keyboard and controller like every other menu (the game ignores the mouse in menus):
+- Arrows / D-pad: move       - Enter / A: select       - Esc / B: back
 
-## Configuration
-Edit BepInEx/config/com.gkfr.modloader.cfg to adjust settings:
+## Tabs
+MODS   - every plugin and library in BepInEx/plugins with its status.
+         Selecting a row shows its details; pressing it enables or disables the mod.
+         SEARCH (type with the keyboard, Enter to finish), FILTER (all / active / disabled / errors),
+         REFRESH (rescan the folder), LOAD MOD... (in-game file browser, see below).
+         Side buttons: ENABLE/DISABLE, RELOAD (hot reload from disk), UNLOAD (remove its Harmony patches),
+         REMOVE (moves the file to BepInEx/GKFR.ModLoader/removed), OPEN FOLDER.
+LOGS   - live BepInEx log, filter by level, page back through history, copy or save it.
+TOOLS  - enable/disable all, save reports (mod list, logs, Harmony patches, menu UI hierarchy, full report)
+         into BepInEx/GKFR.ModLoader/dumps, copy the mod list, open folders.
 
-- General.ToggleKey: Toggle key (default: F1)
+## LOAD MOD...
+Browse drives and folders inside the game, pick a .dll and confirm. It is copied to BepInEx/plugins
+(configurable) and started immediately, no restart needed.
 
-## Keybindings
-- F1: Toggle mod loader window on/off
+## Configuration (BepInEx/config/gkfr.modloader.cfg)
+- Load dialog: LastFolder, CopyToPlugins
+- Logs: BufferLines
+- Theme: UseGameButtonArt, TextColor, AccentColor, PanelColor, TitleColor
 
 ## Notes
-- The mod loader is optional - mods work independently without it
-- Allows toggling plugins at runtime without restarting the game
-- Can also rename .dll files to .dll.disabled to disable them
+- Mono cannot unload code. UNLOAD removes patches and stops the plugin, but the assembly stays in memory
+  until the game restarts. Static state of a reloaded mod starts from scratch.
+- Disabling renames the file to .dll.disabled so it is skipped on the next launch.
+- Only load DLLs you trust: a mod is arbitrary code.
