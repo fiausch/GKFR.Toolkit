@@ -521,7 +521,10 @@ namespace GKFR.ModLoader
             {
                 if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
                 {
-                    Process.Start(folder);
+                    if (!(LinuxHost.IsWine && LinuxHost.OpenFolder(folder)))
+                    {
+                        Process.Start(folder);
+                    }
                 }
 
                 return OpResult.Success("Opened " + folder + " (path copied to the clipboard).");

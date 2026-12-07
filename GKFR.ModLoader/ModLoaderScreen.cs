@@ -296,6 +296,20 @@ namespace GKFR.ModLoader
                 s.Button = Color.white;
                 s.ButtonHot = new Color(1f, 0.9f, 0.5f, 1f);
                 s.ButtonOff = new Color(0.5f, 0.5f, 0.5f, 0.6f);
+
+                Button source = buttons[0];
+                Button template = buttons.Length > 6 ? buttons[6] : buttons[buttons.Length - 2];
+                s.Template = template != null ? template.gameObject : null;
+                s.HasSource = true;
+                s.SourceTransition = source.transition;
+                s.SourceColors = source.colors;
+                s.SourceSprites = source.spriteState;
+                s.SourceTriggers = source.animationTriggers;
+                Animator animator = source.GetComponent<Animator>();
+                s.SourceController = animator != null ? animator.runtimeAnimatorController : null;
+                Plugin.Log.LogInfo("Main menu button highlight: transition=" + source.transition +
+                                   ", animator=" + (animator != null) + ", highlightedSprite=" +
+                                   (source.spriteState.highlightedSprite != null ? source.spriteState.highlightedSprite.name : "none"));
             }
             else
             {
@@ -340,7 +354,7 @@ namespace GKFR.ModLoader
             {
                 int index = i;
                 tabs[i] = Ui.MakeButton(tabRow, style, "Tab" + tabNames[i], tabNames[i], 34f * u, () => OnTabSubmit(index));
-                Ui.Span(tabs[i].Rect, i * (230f * u + 12f * u), 230f * u, 2f * u);
+                Ui.Span(tabs[i].Rect, i * (230f * u + 64f * u), 230f * u, 2f * u);
                 var hook = tabs[i].Rect.gameObject.AddComponent<SelectHook>();
                 hook.Selected = () => OnTabFocus(index);
             }
@@ -355,7 +369,7 @@ namespace GKFR.ModLoader
 
             // footer
             statusText = Ui.MakeText(panel, style, "Status", "", 26f * u, style.Text, TextAlignmentOptions.Left);
-            Ui.Anchor(statusText.rectTransform, 0.03f, 0.015f, 0.66f, 0.075f);
+            Ui.Anchor(statusText.rectTransform, 0.03f, 0.015f, 0.47f, 0.075f);
             TextMeshProUGUI hint = Ui.MakeText(panel, style, "Hint", "MOVE: arrows / D-pad     SELECT: Enter / A     BACK: Esc / B", 22f * u, style.TextDim, TextAlignmentOptions.Right);
             Ui.Anchor(hint.rectTransform, 0.5f, 0.015f, 0.97f, 0.075f);
 
@@ -388,11 +402,11 @@ namespace GKFR.ModLoader
         {
             RectTransform bar = NewBar("ModsBar");
             modsBar = bar.gameObject;
-            searchBtn = BarButton(bar, "Search", "SEARCH", 0f, 470f, ToggleTyping);
-            filterBtn = BarButton(bar, "Filter", "FILTER: ALL", 482f, 250f, CycleFilter);
-            refreshBtn = BarButton(bar, "Refresh", "REFRESH", 744f, 200f, () => { RefreshMods(); SetStatus("Rescanned the plugins folder.", false); });
-            loadBtn = BarButton(bar, "Load", "LOAD MOD...", 956f, 280f, OnLoadMod);
-            browseBtn = BarButton(bar, "Browse", "BROWSE", 1248f, 220f, () => SetMode(Mode.Browser, true));
+            searchBtn = BarButton(bar, "Search", "SEARCH", 0f, 400f, ToggleTyping);
+            filterBtn = BarButton(bar, "Filter", "FILTER: ALL", 464f, 240f, CycleFilter);
+            refreshBtn = BarButton(bar, "Refresh", "REFRESH", 768f, 190f, () => { RefreshMods(); SetStatus("Rescanned the plugins folder.", false); });
+            loadBtn = BarButton(bar, "Load", "LOAD MOD...", 1022f, 270f, OnLoadMod);
+            browseBtn = BarButton(bar, "Browse", "BROWSE", 1356f, 200f, () => SetMode(Mode.Browser, true));
 
             RectTransform body = NewBody("ModsPage");
             modsPage = body.gameObject;
@@ -434,12 +448,12 @@ namespace GKFR.ModLoader
         {
             RectTransform bar = NewBar("LogsBar");
             logsBar = bar.gameObject;
-            levelBtn = BarButton(bar, "Level", "LEVEL: ALL", 0f, 290f, CycleLogLevel);
-            olderBtn = BarButton(bar, "Older", "OLDER", 302f, 200f, () => { logPage++; BuildLogs(); });
-            newerBtn = BarButton(bar, "Newer", "NEWER", 514f, 200f, () => { logPage--; BuildLogs(); });
-            clearBtn = BarButton(bar, "Clear", "CLEAR", 726f, 190f, () => { LogBuffer.Instance.Clear(); logPage = 0; BuildLogs(); SetStatus("Log view cleared (the log file is untouched).", false); });
-            copyBtn = BarButton(bar, "Copy", "COPY", 928f, 190f, CopyLogs);
-            saveBtn = BarButton(bar, "Save", "SAVE", 1130f, 190f, () => RunSave("log", Dumper.SaveLogs));
+            levelBtn = BarButton(bar, "Level", "LEVEL: ALL", 0f, 270f, CycleLogLevel);
+            olderBtn = BarButton(bar, "Older", "OLDER", 334f, 180f, () => { logPage++; BuildLogs(); });
+            newerBtn = BarButton(bar, "Newer", "NEWER", 578f, 180f, () => { logPage--; BuildLogs(); });
+            clearBtn = BarButton(bar, "Clear", "CLEAR", 822f, 180f, () => { LogBuffer.Instance.Clear(); logPage = 0; BuildLogs(); SetStatus("Log view cleared (the log file is untouched).", false); });
+            copyBtn = BarButton(bar, "Copy", "COPY", 1066f, 180f, CopyLogs);
+            saveBtn = BarButton(bar, "Save", "SAVE", 1310f, 180f, () => RunSave("log", Dumper.SaveLogs));
 
             RectTransform body = NewBody("LogsPage");
             logsPage = body.gameObject;
@@ -465,12 +479,12 @@ namespace GKFR.ModLoader
             RectTransform bar = NewBar("BrowserBar");
             browserBar = bar.gameObject;
             upBtn = BarButton(bar, "Up", "UP", 0f, 150f, BrowseUp);
-            drivesBtn = BarButton(bar, "Drives", "DRIVES", 162f, 200f, () => { browseDir = null; BuildBrowser(); });
-            cancelBtn = BarButton(bar, "Cancel", "CANCEL", 374f, 200f, () => SetMode(Mode.Mods, true));
+            drivesBtn = BarButton(bar, "Drives", "DRIVES", 214f, 200f, () => { browseDir = null; BuildBrowser(); });
+            cancelBtn = BarButton(bar, "Cancel", "CANCEL", 478f, 200f, () => SetMode(Mode.Mods, true));
             pathText = Ui.MakeText(bar, style, "Path", "", 24f * u, style.TextDim, TextAlignmentOptions.Left);
             pathText.rectTransform.anchorMin = new Vector2(0f, 0f);
             pathText.rectTransform.anchorMax = new Vector2(1f, 1f);
-            pathText.rectTransform.offsetMin = new Vector2(600f * u, 0f);
+            pathText.rectTransform.offsetMin = new Vector2(740f * u, 0f);
             pathText.rectTransform.offsetMax = new Vector2(0f, 0f);
 
             RectTransform body = NewBody("BrowserPage");
@@ -1203,7 +1217,11 @@ namespace GKFR.ModLoader
             try
             {
                 SetStatus("File dialog open. If you cannot see it, check behind the game window.", false);
-                picked = NativeWindow.PickDll(StartFolder());
+                picked = LinuxHost.IsWine ? LinuxHost.PickDll(StartFolder()) : null;
+                if (picked == null)
+                {
+                    picked = NativeWindow.PickDll(StartFolder());
+                }
             }
             catch (Exception ex)
             {

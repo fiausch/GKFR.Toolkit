@@ -25,7 +25,7 @@ namespace GKFR.ModLoader
     {
         public const string PluginGuid = "gkfr.modloader";
         public const string PluginName = "Tera GKFR Mod Loader";
-        public const string PluginVersion = "2.1.0";
+        public const string PluginVersion = "2.1.7";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;

@@ -30,6 +30,17 @@ namespace GKFR.ModLoader
         public Color ButtonHot;
         public Color ButtonOff;
 
+        // The main menu button's own highlight behaviour, copied onto our buttons so they light up the same way.
+        public bool HasSource;
+        public Selectable.Transition SourceTransition;
+        public ColorBlock SourceColors;
+        public SpriteState SourceSprites;
+        public RuntimeAnimatorController SourceController;
+        public AnimationTriggers SourceTriggers;
+
+        /// <summary>An unselected main menu button; buttons are cloned from it so its animation (which drives the gold colour) works.</summary>
+        public GameObject Template;
+
         /// <summary>Canvas units per 1080p pixel.</summary>
         public float U = 1f;
     }
@@ -227,11 +238,133 @@ namespace GKFR.ModLoader
             image.raycastTarget = false;
         }
 
-        public static Btn MakeButton(Transform parent, UiStyle style, string name, string text, float size, Action onClick)
+        /// <summary>
+        /// Clones the game's own menu button. The gold highlight is part of its animation (it animates child objects by path),
+        /// so only a real copy of the whole object lights up exactly like the main menu.
+        /// </summary>
+        static Btn CloneButton(Transform parent, UiStyle style, string name, string text, float size, Action onClick)
         {
+            GameObject go = UnityEngine.Object.Instantiate(style.Template, parent, false);
+            go.name = name;
+            go.SetActive(true);
+            var rt = (RectTransform)go.transform;
+            rt.localScale = Vector3.one;
+
+            Button button = go.GetComponent<Button>();
+            button.onClick.RemoveAllListeners();
+            button.interactable = true;
+            if (onClick != null)
+            {
+                button.onClick.AddListener(() => onClick());
+            }
+
+            TextMeshProUGUI[] labels = go.GetComponentsInChildren<TextMeshProUGUI>(true);
+            TextMeshProUGUI label = labels.Length > 0 ? labels[0] : null;
+            for (int i = 1; i < labels.Length; i++)
+            {
+                labels[i].text = "";
+            }
+
+            if (label == null)
+            {
+                label = MakeText(rt, style, "Label", "", size, style.Text, TextAlignmentOptions.Center);
+            }
+
+            label.enableAutoSizing = false;
+            label.fontSize = size;
+            label.alignment = TextAlignmentOptions.Center;
+            label.enableWordWrapping = false;
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            label.richText = true;
+            label.text = text;
+
+            RemoveIcons(go, button, label);
+
+            // The original label was shifted right to make room for the icon: drop any layout group and
+            // stretch the label (and its containers) over the whole button so the text is centred.
+            foreach (LayoutGroup group in go.GetComponentsInChildren<LayoutGroup>(true))
+            {
+                group.enabled = false;
+            }
+
+            Transform step = label.transform;
+            while (step != null && step != go.transform)
+            {
+                var sr = step as RectTransform;
+                if (sr != null)
+                {
+                    bool isLabel = step == label.transform;
+                    sr.anchorMin = Vector2.zero;
+                    sr.anchorMax = Vector2.one;
+                    sr.pivot = new Vector2(0.5f, 0.5f);
+                    sr.offsetMin = isLabel ? new Vector2(10f * style.U, 0f) : Vector2.zero;
+                    sr.offsetMax = isLabel ? new Vector2(-10f * style.U, 0f) : Vector2.zero;
+                }
+
+                step = step.parent;
+            }
+
+            label.margin = new Vector4(0f, 0f, 0f, 0f);
+
+            var highlight = go.AddComponent<FocusHighlight>();
+            highlight.Overlay = null;
+            highlight.Label = label;
+            highlight.Normal = label.color;
+            highlight.Focused = label.color;
+
+            return new Btn { Button = button, Bg = button.targetGraphic as Image, Label = label, Rect = rt, Highlight = highlight };
+        }
+
+        static bool iconsLogged;
+
+        /// <summary>Removes the Credits icon (small, non-stretched picture or one named like an icon) from a cloned button.</summary>
+        static void RemoveIcons(GameObject go, Button button, TextMeshProUGUI label)
+        {
+            var doomed = new List<GameObject>();
+            var log = new System.Text.StringBuilder();
+            foreach (Graphic g in go.GetComponentsInChildren<Graphic>(true))
+            {
+                if (g == null || g.gameObject == go || g == button.targetGraphic || g == label || g is TMP_Text)
+                {
+                    continue;
+                }
+
+                var r = g.rectTransform;
+                bool stretched = r.anchorMin.x <= 0.01f && r.anchorMin.y <= 0.01f && r.anchorMax.x >= 0.99f && r.anchorMax.y >= 0.99f;
+                Vector2 size = r.rect.size;
+                bool squarish = size.x > 1f && size.y > 1f && Mathf.Abs(size.x - size.y) < 0.35f * Mathf.Max(size.x, size.y);
+                string n = g.name.ToLowerInvariant();
+                bool named = n.Contains("icon") || n.Contains("credit") || n.Contains("pencil") || n.Contains("paper") || n.Contains("logo");
+                log.Append(g.name).Append(named || (squarish && !stretched) ? "(removed) " : "(kept) ");
+                if (named || (squarish && !stretched))
+                {
+                    doomed.Add(g.gameObject);
+                }
+            }
+
+            foreach (GameObject d in doomed)
+            {
+                d.SetActive(false);
+                UnityEngine.Object.Destroy(d);
+            }
+
+            if (!iconsLogged)
+            {
+                iconsLogged = true;
+                Plugin.Log.LogInfo("Cloned button graphics: " + log);
+            }
+        }
+
+        public static Btn MakeButton(Transform parent, UiStyle style, string name, string text, float size, Action onClick, bool flat = false)
+        {
+            if (!flat && style.Template != null && style.Template.GetComponent<Button>() != null)
+            {
+                return CloneButton(parent, style, name, text, size, onClick);
+            }
+
             RectTransform rt = Rect(name, parent);
             var image = rt.gameObject.AddComponent<Image>();
-            bool sprite = style.ButtonSprite != null;
+            bool sprite = style.ButtonSprite != null && !flat;
             if (sprite)
             {
                 image.sprite = style.ButtonSprite;
@@ -251,6 +384,41 @@ namespace GKFR.ModLoader
             colors.colorMultiplier = 1f;
             colors.fadeDuration = 0.05f;
             button.colors = colors;
+
+            // Copy how the game's own main menu button reacts to focus (gold highlight), so ours do the same.
+            bool gameHighlight = false;
+            if (sprite && style.HasSource)
+            {
+                switch (style.SourceTransition)
+                {
+                    case Selectable.Transition.ColorTint:
+                        button.colors = style.SourceColors;
+                        gameHighlight = true;
+                        break;
+                    case Selectable.Transition.SpriteSwap:
+                        button.transition = Selectable.Transition.SpriteSwap;
+                        button.spriteState = style.SourceSprites;
+                        gameHighlight = true;
+                        break;
+                    case Selectable.Transition.Animation:
+                        if (style.SourceController != null && style.SourceTriggers != null)
+                        {
+                            var animator = rt.gameObject.AddComponent<Animator>();
+                            animator.runtimeAnimatorController = style.SourceController;
+                            button.transition = Selectable.Transition.Animation;
+                            var triggers = new AnimationTriggers();
+                            triggers.normalTrigger = style.SourceTriggers.normalTrigger;
+                            triggers.highlightedTrigger = style.SourceTriggers.highlightedTrigger;
+                            triggers.pressedTrigger = style.SourceTriggers.pressedTrigger;
+                            triggers.disabledTrigger = style.SourceTriggers.disabledTrigger;
+                            button.animationTriggers = triggers;
+                            gameHighlight = true;
+                        }
+
+                        break;
+                }
+            }
+
             if (onClick != null)
             {
                 button.onClick.AddListener(() => onClick());
@@ -266,9 +434,9 @@ namespace GKFR.ModLoader
             MakeBar(frame, "Right", 1f, 0f, 1f, 1f, -t, 0f, 0f, 0f, style.Gold);
             frame.gameObject.SetActive(false);
             var highlight = rt.gameObject.AddComponent<FocusHighlight>();
-            highlight.Overlay = frame.gameObject;
+            highlight.Overlay = gameHighlight ? null : frame.gameObject;
             highlight.Normal = style.Text;
-            highlight.Focused = style.Gold;
+            highlight.Focused = gameHighlight ? style.Text : style.Gold;
 
             TextMeshProUGUI label = MakeText(rt, style, "Label", text, size, style.Text, TextAlignmentOptions.Center);
             label.rectTransform.offsetMin = new Vector2(10f * style.U, 0f);
@@ -387,7 +555,7 @@ namespace GKFR.ModLoader
         public ListRow Add(string left, string right, Action submit, Action focus, object tag)
         {
             int index = Rows.Count;
-            Btn btn = Ui.MakeButton(content, style, "Row" + index, "", 28f * style.U, null);
+            Btn btn = Ui.MakeButton(content, style, "Row" + index, "", 28f * style.U, null, true);
             btn.Rect.anchorMin = new Vector2(0f, 1f);
             btn.Rect.anchorMax = new Vector2(1f, 1f);
             btn.Rect.pivot = new Vector2(0.5f, 1f);
