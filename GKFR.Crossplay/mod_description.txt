@@ -1,0 +1,49 @@
+# GKFR Crossplay: how it works (for programmers)
+
+Assumes C# knowledge, nothing about Garfield Kart: Furious Racing (GKFR), BepInEx or Photon.
+
+## 1. Background
+- GKFR is a Unity 2018.4 game; its code is Assembly-CSharp.dll. Mods are BepInEx 5 plugins; Harmony patches
+  methods at run time (Prefix = before the original, Postfix = after).
+- Online play uses Photon PUN2. Players meet in "rooms" that live on a Photon "region" server (eu, us, asia).
+  The lobby list a player sees is the list of rooms of the region they are connected to.
+- The game wraps this in GkNetMgr (singleton). Every room carries custom properties, among them "p": the
+  OSPlatform of the player who created it (enum OSPlatform: Windows, iOS, Mac, Android, Linux, Switch, PS4,
+  XBoxOne). Every player also publishes their own platform as player property "o".
+
+## 2. How crossplay works in the game
+1. PhotonPun2NetworkMgr.OnRoomListUpdate receives rooms from Photon and converts each to a GkNetMgr.Room
+   (CreateGkNetMgrRoom reads property "p" into Room.Platform).
+2. It passes the list to GkNetMgr.OnRoomListUpdate(List<Room>), which stores it in m_lobbyRooms and then does:
+
+       if (!GamePreferences.NetCrossPlatform.Value)
+           remove every room whose Platform != GkUtils.GetOSPlatform();
+
+   That is the ONLY platform filter. Joining (GkNetMgr.JoinRoom -> PhotonNetwork.JoinRoom) has no platform check,
+   and Photon itself does not care. The waiting room even draws a platform icon per player
+   (MenuMultiWaitingRoom -> PlayerPlatform[i]).
+3. GamePreferences.NetCrossPlatform is a ConsoleVariable<bool> named "Net.CrossPlatform", description
+   "Allow players from different platforms to play together", default false. It can be changed from the
+   game's developer console, which retail builds do not expose.
+4. GkUtils.GetOSPlatform() maps Unity's Application.platform to OSPlatform. The Windows build running under
+   Wine/Proton reports a Windows platform.
+
+So crossplay is already implemented by the game and simply switched off.
+
+## 3. What the mod does (Plugin.cs)
+- ConsoleVariable<T>.Value is a read-only property backed by the protected field m_value. The mod sets that
+  field to true by reflection (AccessTools.Field(typeof(ConsoleVariable<bool>), "m_value")).
+- A Harmony Prefix on GkNetMgr.OnRoomListUpdate sets it again right before every filter run, in case the game
+  or the console resets the value.
+- It remembers the original value; disabling the mod (the Enabled config entry, or the GKFR.ModLoader
+  unload button) restores it and removes the patch.
+- It never touches Photon or any network code.
+
+## 4. Limits
+- Only rooms in YOUR region are listed. Rooms in other regions are on other servers; see GKFR.LobbyScanner.
+- Not tested with real players on other platforms. Platform-specific parts of the game (user accounts,
+  friend lists, online ids with a platform suffix) were written for crossplay but are not verified here.
+- Players on different game versions can see each other's rooms but may fail to sync.
+
+## 5. Files
+Plugin.cs, GKFR.Crossplay.csproj. Config: BepInEx/config/gkfr.crossplay.cfg (General.Enabled).

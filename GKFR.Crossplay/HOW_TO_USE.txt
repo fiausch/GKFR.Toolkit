@@ -1,0 +1,25 @@
+# Crossplay
+
+## What it does
+Normally the game only shows multiplayer lobbies created on YOUR platform (Windows/Steam players see
+Windows lobbies). This mod turns on the game's own hidden crossplay option, so the list also shows lobbies
+created on other platforms (for example console players), and you can join them.
+
+## Installation
+1. Copy GKFR.Crossplay.dll to BepInEx/plugins
+2. Launch the game. There is nothing to click: it is on as soon as the game starts.
+
+## Using it
+Open Multiplayer as usual. Lobbies from other platforms now appear in the join list and in
+"quick join" (the game picks a random open lobby).
+
+## Configuration (BepInEx/config/gkfr.crossplay.cfg)
+- General.Enabled : true = crossplay on. false = back to the game's normal behaviour.
+
+## Good to know
+- Everyone shares the same Photon server app, so the lobbies do exist; they were just hidden from you.
+- Lobbies are per REGION (Europe, US, Asia). You only see rooms in the region you connected to. The
+  GKFR.LobbyScanner mod can look through all three for you.
+- The game was designed to run crossplay (it shows each player's platform icon in the waiting room), but it
+  ships with it switched off. How well it works with every platform is not tested here.
+- All players should run the same game version.

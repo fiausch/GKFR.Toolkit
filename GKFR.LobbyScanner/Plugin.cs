@@ -1,341 +1,622 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
-using System.Collections;
-using System.Collections.Generic;
-using System.Reflection;
 
 namespace GKFR.LobbyScanner
 {
+    /// <summary>
+    /// Searches the Europe, America and Asia servers, one after the other, for an open multiplayer lobby and joins it.
+    /// It runs while you are on the Multiplayer "Single Race / Grand Prix" screen of the join menu. See mod_description.txt.
+    /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.lobbyscanner";
         public const string PluginName = "Tera GKFR Lobby Scanner";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "2.0.0";
 
         internal static Plugin Instance;
-        internal static new ManualLogSource Logger;
+        internal static ManualLogSource Log;
 
         ConfigEntry<bool> enabledEntry;
         ConfigEntry<KeyCode> toggleKey;
-        ConfigEntry<KeyCode> manualScanKey;
-        ConfigEntry<float> scanInterval;
-        ConfigEntry<bool> autoJoinEnabled;
+        ConfigEntry<KeyCode> autoJoinKey;
+        ConfigEntry<bool> autoStart;
+        ConfigEntry<string> regionsEntry;
+        ConfigEntry<float> listenSeconds;
+        ConfigEntry<int> maxCycles;
+        ConfigEntry<float> retrySeconds;
+        ConfigEntry<bool> autoJoin;
+        ConfigEntry<string> modeFilter;
         ConfigEntry<int> minPlayers;
         ConfigEntry<int> maxPlayers;
+        ConfigEntry<bool> otherPlatforms;
 
-        bool scannerActive;
-        float lastScanTime;
         Harmony harmony;
-        
-        HashSet<string> seenLobbies = new HashSet<string>();
-        List<RoomInfo> currentLobbies = new List<RoomInfo>();
+        Coroutine loop;
+        bool scanning;
+        string status = "";
+        float statusUntil;
+
+        // The multiplayer join screen (MenuHDMultiplayerGameMode): set by the Enter / Exit patches.
+        internal static MenuHDMultiplayerGameMode Menu;
+
+        // Rooms that refused us recently (full by the time we arrived...): not tried again for a while.
+        readonly Dictionary<string, float> skipped = new Dictionary<string, float>();
+
+        static readonly FieldInfo CrossplayField = AccessTools.Field(typeof(ConsoleVariable<bool>), "m_value");
+        bool? crossplayBefore;
+
+        static readonly FieldInfo MenuModeField = AccessTools.Field(typeof(MenuHDMultiplayerGameMode), "m_chosenGameMode");
+        static readonly FieldInfo MenuRoomField = AccessTools.Field(typeof(MenuHDMultiplayerGameMode), "m_currentPhotonRoom");
 
         public string Id => PluginGuid;
         public string DisplayName => "Lobby Scanner";
-        public string Description => "Scans servers for lobbies and auto-joins. F9 toggle, F10 manual scan.";
+        public string Description => "Looks for an open lobby on the Europe, America and Asia servers and joins it.";
 
         public bool Enabled
         {
             get => enabledEntry.Value;
-            set => enabledEntry.Value = value;
+            set
+            {
+                if (enabledEntry.Value == value)
+                {
+                    return;
+                }
+
+                enabledEntry.Value = value;
+                if (!value)
+                {
+                    StopScan("Scanner switched off.");
+                }
+            }
         }
 
         void Awake()
         {
             Instance = this;
-            Logger = base.Logger;
-            
-            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch for lobby scanner.");
-            toggleKey = Config.Bind("Input", "ToggleKey", KeyCode.F9, "Key to toggle scanner on/off.");
-            manualScanKey = Config.Bind("Input", "ManualScanKey", KeyCode.F10, "Key to manually scan for lobbies.");
-            scanInterval = Config.Bind("Scan", "Interval", 5f, "Time between scans (seconds).");
-            autoJoinEnabled = Config.Bind("AutoJoin", "Enabled", false, "Automatically join new lobbies.");
-            minPlayers = Config.Bind("Filter", "MinPlayers", 0, "Minimum players required.");
-            maxPlayers = Config.Bind("Filter", "MaxPlayers", 8, "Maximum players allowed.");
+            Log = Logger;
+
+            enabledEntry = Config.Bind("General", "Enabled", true, "Master switch.");
+            toggleKey = Config.Bind("Input", "ToggleKey", KeyCode.F9, "Start / stop scanning (on the multiplayer join screen).");
+            autoJoinKey = Config.Bind("Input", "AutoJoinKey", KeyCode.F10, "Turn auto join on / off while the game runs.");
+            autoStart = Config.Bind("Scan", "AutoStart", true, "Start scanning as soon as you open the multiplayer join screen.");
+            regionsEntry = Config.Bind("Scan", "Regions", "eu,us,asia", "Servers to search, in order (after your current one). eu = Europe, us = America, asia = Asia.");
+            listenSeconds = Config.Bind("Scan", "ListenSeconds", 5f, new ConfigDescription("Seconds to wait for the lobby list of each server.", new AcceptableValueRange<float>(2f, 30f)));
+            maxCycles = Config.Bind("Scan", "MaxCycles", 0, "How many rounds through all servers before giving up. 0 = keep going until you stop it.");
+            retrySeconds = Config.Bind("Scan", "RetrySeconds", 2f, "Pause between rounds.");
+            autoJoin = Config.Bind("AutoJoin", "Enabled", true, "Join the first suitable lobby automatically. When off, the scan stops and tells you where it is.");
+            modeFilter = Config.Bind("Filter", "GameMode", "Any", "Any, SingleRace or GrandPrix.");
+            minPlayers = Config.Bind("Filter", "MinPlayers", 1, "Only lobbies with at least this many players inside.");
+            maxPlayers = Config.Bind("Filter", "MaxPlayers", 7, "Only lobbies with at most this many players inside (7 = not full).");
+            otherPlatforms = Config.Bind("Filter", "IncludeOtherPlatforms", true, "Also join lobbies created on other platforms (turns on the game's crossplay option while scanning).");
 
             harmony = new Harmony(PluginGuid);
-            
-            Logger.LogInfo("Tera GKFR Lobby Scanner loaded.");
-            Logger.LogInfo("Press " + toggleKey.Value + " to toggle scanner.");
-            Logger.LogInfo("Press " + manualScanKey.Value + " to manually scan.");
+            harmony.PatchAll(typeof(Plugin).Assembly);
+
+            Logger.LogInfo(PluginName + " " + PluginVersion + " loaded. Open Multiplayer > Join; " + toggleKey.Value + " starts / stops the scan.");
         }
+
+        void OnDestroy()
+        {
+            StopScan(null);
+            if (harmony != null)
+            {
+                harmony.UnpatchSelf();
+                harmony = null;
+            }
+
+            Menu = null;
+        }
+
+        // ------------------------------------------------------------------ menu hooks
+
+        internal void OnMenuEntered(MenuHDMultiplayerGameMode menu)
+        {
+            Menu = menu;
+            if (Enabled && autoStart.Value && !MenuHDMultiplayerGameMode.Creating)
+            {
+                StartScan();
+            }
+        }
+
+        internal void OnMenuExited(MenuHDMultiplayerGameMode menu)
+        {
+            if (Menu == menu)
+            {
+                Menu = null;
+            }
+
+            StopScan(null);
+        }
+
+        // ------------------------------------------------------------------ start / stop
 
         void Update()
         {
-            if (!Enabled) return;
-            
+            if (!Enabled)
+            {
+                return;
+            }
+
             if (Input.GetKeyDown(toggleKey.Value))
             {
-                scannerActive = !scannerActive;
-                Logger.LogInfo("Lobby scanner " + (scannerActive ? "enabled" : "disabled"));
-            }
-            
-            if (Input.GetKeyDown(manualScanKey.Value))
-            {
-                ScanForLobbies();
-            }
-            
-            if (scannerActive && Time.time >= lastScanTime + scanInterval.Value)
-            {
-                ScanForLobbies();
-                lastScanTime = Time.time;
-            }
-        }
-
-        void ScanForLobbies()
-        {
-            Logger.LogInfo("Scanning for lobbies...");
-            
-            try
-            {
-                var netMgr = GetGkNetMgr();
-                if (netMgr == null)
+                if (scanning)
                 {
-                    Logger.LogInfo("GkNetMgr not found - waiting for connection...");
-                    return;
+                    StopScan("Scan stopped.");
                 }
-                
-                var isConnected = GetIsConnected(netMgr);
-                if (!isConnected)
+                else if (Menu != null && !MenuHDMultiplayerGameMode.Creating)
                 {
-                    Logger.LogInfo("Not connected to Photon - attempting to connect...");
-                    ConnectToPhoton(netMgr);
-                    return;
-                }
-                
-                var currentRoom = GetCurrentRoom(netMgr);
-                if (currentRoom != null)
-                {
-                    ReportRoomInfo(currentRoom, netMgr);
+                    StartScan();
                 }
                 else
                 {
-                    Logger.LogInfo("No current room - browsing available lobbies...");
-                }
-                
-                if (autoJoinEnabled.Value && currentRoom == null)
-                {
-                    TryJoinAvailableLobby(netMgr);
+                    Say("Open Multiplayer > Join first (the scan runs on that screen).", 4f);
                 }
             }
-            catch (System.Exception e)
+
+            if (Input.GetKeyDown(autoJoinKey.Value))
             {
-                Logger.LogError("Error scanning lobbies: " + e.Message);
-                Logger.LogError("Stack trace: " + e.StackTrace);
+                autoJoin.Value = !autoJoin.Value;
+                Say("Auto join " + (autoJoin.Value ? "ON" : "OFF"), 3f);
             }
         }
 
-        GkNetMgr GetGkNetMgr()
+        void StartScan()
         {
-            return GameObject.FindObjectOfType<GkNetMgr>();
+            if (scanning || Menu == null)
+            {
+                return;
+            }
+
+            scanning = true;
+            SetCrossplay(otherPlatforms.Value);
+            loop = StartCoroutine(ScanLoop());
         }
 
-        bool GetIsConnected(GkNetMgr netMgr)
+        void StopScan(string message)
         {
-            var isConnectedProp = netMgr.GetType().GetProperty("IsConnected");
-            if (isConnectedProp != null)
+            if (loop != null)
             {
-                return (bool)isConnectedProp.GetValue(netMgr);
+                StopCoroutine(loop);
+                loop = null;
             }
+
+            bool was = scanning;
+            scanning = false;
+            if (was)
+            {
+                RestoreCrossplay();
+            }
+
+            if (was && message != null)
+            {
+                Say(message, 5f);
+            }
+        }
+
+        void Say(string message, float seconds)
+        {
+            status = message ?? "";
+            statusUntil = Time.unscaledTime + seconds;
+            if (!string.IsNullOrEmpty(status))
+            {
+                Logger.LogInfo(status);
+            }
+        }
+
+        void OnGUI()
+        {
+            if (string.IsNullOrEmpty(status) || (!scanning && Time.unscaledTime > statusUntil))
+            {
+                return;
+            }
+
+            var style = new GUIStyle(GUI.skin.box);
+            style.fontSize = 18;
+            style.wordWrap = true;
+            style.alignment = TextAnchor.MiddleCenter;
+            float width = Mathf.Min(760f, Screen.width - 40f);
+            GUI.Box(new Rect((Screen.width - width) / 2f, 12f, width, 44f), "LOBBY SCANNER  -  " + status, style);
+        }
+
+        // ------------------------------------------------------------------ the scan
+
+        bool MustStop(out string reason)
+        {
+            reason = null;
+            if (!Enabled || Menu == null)
+            {
+                reason = "";
+                return true;
+            }
+
+            if (MenuHDMultiplayerGameMode.Creating)
+            {
+                reason = "";
+                return true;
+            }
+
+            GkNetMgr.ConnectionState state = GkNetMgr.Instance.State;
+            if (state == GkNetMgr.ConnectionState.CREATING_ROOM || state == GkNetMgr.ConnectionState.IN_ROOM)
+            {
+                reason = "";
+                return true;
+            }
+
             return false;
         }
 
-        object GetCurrentRoom(GkNetMgr netMgr)
+        IEnumerator ScanLoop()
         {
-            var currentRoomProp = netMgr.GetType().GetProperty("CurrentRoom");
-            if (currentRoomProp != null)
+            yield return new WaitForSecondsRealtime(1f); // let the menu finish opening and the lobby list arrive
+            List<string> regions = ParseRegions();
+            int cycle = 0;
+            string reason;
+
+            while (true)
             {
-                return currentRoomProp.GetValue(netMgr);
+                if (MustStop(out reason))
+                {
+                    break;
+                }
+
+                cycle++;
+                string current = CurrentRegion();
+                List<string> order = OrderFor(regions, current);
+                Logger.LogInfo("Scan round " + cycle + ": " + string.Join(", ", order.ToArray()) + " (now connected to " + (current ?? "?") + ")");
+
+                foreach (string region in order)
+                {
+                    if (MustStop(out reason))
+                    {
+                        scanning = false;
+                        RestoreCrossplay();
+                        loop = null;
+                        yield break;
+                    }
+
+                    if (!SameRegion(CurrentRegion(), region) || GkNetMgr.Instance.IsDisconnected)
+                    {
+                        yield return SwitchRegion(region);
+                        if (GkNetMgr.Instance.State != GkNetMgr.ConnectionState.CONNECTED_TO_MASTER_SERVER)
+                        {
+                            Say("Could not connect to " + Label(region) + ", skipping.", 3f);
+                            continue;
+                        }
+                    }
+
+                    Say("Round " + cycle + ": looking in " + Label(region) + "...", 30f);
+                    float waited = 0f;
+                    while (waited < listenSeconds.Value)
+                    {
+                        if (MustStop(out reason))
+                        {
+                            scanning = false;
+                            RestoreCrossplay();
+                            loop = null;
+                            yield break;
+                        }
+
+                        GkNetMgr.Room room = FindJoinable();
+                        if (room != null)
+                        {
+                            string where = Label(region);
+                            string what = room.NbPlayers + " player(s), " + room.GameModeType + ", " + room.Platform;
+                            if (!autoJoin.Value)
+                            {
+                                Say("Open lobby in " + where + ": " + what + ". Auto join is off: scan stopped.", 20f);
+                                scanning = false;
+                                RestoreCrossplay();
+                                loop = null;
+                                yield break;
+                            }
+
+                            Say("Found a lobby in " + where + " (" + what + "). Joining...", 10f);
+                            yield return JoinRoom(room);
+                            if (GkNetMgr.Instance.State == GkNetMgr.ConnectionState.IN_ROOM)
+                            {
+                                Say("Joined a lobby in " + where + ".", 6f);
+                                scanning = false;
+                                RestoreCrossplay();
+                                loop = null;
+                                yield break;
+                            }
+
+                            Say("Could not join (probably full now). Looking again...", 4f);
+                            skipped[room.Id] = Time.unscaledTime + 30f;
+                            waited = 0f;
+                        }
+
+                        waited += Time.unscaledDeltaTime;
+                        yield return null;
+                    }
+                }
+
+                if (maxCycles.Value > 0 && cycle >= maxCycles.Value)
+                {
+                    Say("No open lobby found in " + cycle + " round(s). Press " + toggleKey.Value + " to try again.", 15f);
+                    break;
+                }
+
+                Say("No open lobby yet, trying again...", 3f);
+                yield return new WaitForSecondsRealtime(Mathf.Max(0.5f, retrySeconds.Value));
             }
-            return null;
+
+            scanning = false;
+            RestoreCrossplay();
+            loop = null;
         }
 
-        void ReportRoomInfo(object room, GkNetMgr netMgr)
+        /// <summary>Disconnects and reconnects to the given region. The game reads ForcedRegion while connecting.</summary>
+        IEnumerator SwitchRegion(string region)
         {
-            if (room == null)
+            GkNetMgr net = GkNetMgr.Instance;
+            Say("Switching to " + Label(region) + "...", 30f);
+
+            if (net.IsConnected)
             {
-                Logger.LogInfo("No room data available");
-                return;
+                net.Disconnect();
+                float t = 0f;
+                while (!net.IsDisconnected && t < 10f)
+                {
+                    t += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+
+                if (!net.IsDisconnected)
+                {
+                    yield break;
+                }
+
+                yield return new WaitForSecondsRealtime(0.5f);
             }
-            
-            var roomName = GetRoomName(room);
-            var playerCount = GetRoomPlayerCount(room, netMgr);
-            var masterClientId = GetMasterClientId(netMgr);
-            
-            string lobbyId = roomName + "_" + playerCount + "_" + masterClientId;
-            
-            if (!seenLobbies.Contains(lobbyId))
+
+            PhotonPun2NetworkMgr.ForcedRegion = region;
+            net.Connect(GkNetMgr.NetworkType.PHOTON_CLOUD);
+
+            float waited = 0f;
+            while (net.State == GkNetMgr.ConnectionState.CONNECTING_TO_MASTER_SERVER && waited < 20f)
             {
-                seenLobbies.Add(lobbyId);
-                Logger.LogInfo("=== NEW LOBBY DETECTED ===");
-                Logger.LogInfo("Room: " + roomName);
-                Logger.LogInfo("Players: " + playerCount + "/" + GetMaxPlayers(netMgr));
-                Logger.LogInfo("Master Client ID: " + masterClientId);
-                
-                var track = GetRoomTrack(room);
-                var gameMode = GetRoomMode(room);
-                if (!string.IsNullOrEmpty(track)) Logger.LogInfo("Track: " + track);
-                if (!string.IsNullOrEmpty(gameMode)) Logger.LogInfo("Mode: " + gameMode);
-                
-                Logger.LogInfo("Status: " + (playerCount >= 2 ? "Open" : "Waiting"));
-                Logger.LogInfo("========================");
-            }
-            else
-            {
-                Logger.LogInfo("Lobby active: " + roomName + " (" + playerCount + " players)");
+                waited += Time.unscaledDeltaTime;
+                yield return null;
             }
         }
 
-        int GetRoomPlayerCount(object room, GkNetMgr netMgr)
-        {
-            var playersProp = room.GetType().GetProperty("Players");
-            if (playersProp != null)
-            {
-                var players = playersProp.GetValue(room) as ICollection;
-                return players?.Count ?? 0;
-            }
-            return 0;
-        }
-
-        int GetMaxPlayers(GkNetMgr netMgr)
+        /// <summary>Joins through the game's own join screen so that it moves on to the track selection by itself.</summary>
+        IEnumerator JoinRoom(GkNetMgr.Room room)
         {
             try
             {
-                var currentRoomProp = netMgr.GetType().GetProperty("CurrentRoom");
-                if (currentRoomProp == null) return 8;
-                var room = currentRoomProp.GetValue(netMgr);
-                if (room == null) return 8;
-                
-                var maxPlayersProp = room.GetType().GetProperty("MaxPlayers");
-                if (maxPlayersProp != null)
+                if (Menu != null)
                 {
-                    return (int)maxPlayersProp.GetValue(room);
-                }
-                return 8;
-            }
-            catch { return 8; }
-        }
-
-        int GetMasterClientId(GkNetMgr netMgr)
-        {
-            var masterClientProp = netMgr.GetType().GetProperty("MasterClientRoomId");
-            if (masterClientProp != null)
-            {
-                return (int)masterClientProp.GetValue(netMgr);
-            }
-            return -1;
-        }
-
-        string GetRoomName(object room)
-        {
-            if (room == null) return "Unknown";
-            var nameProps = new[] { "RoomName", "RoomId", "Name", "Id", "m_roomName" };
-            foreach (var propName in nameProps)
-            {
-                var prop = room.GetType().GetProperty(propName);
-                if (prop != null)
-                {
-                    var value = prop.GetValue(room);
-                    if (value != null) return value.ToString();
-                }
-            }
-            return "Unknown";
-        }
-
-        string GetRoomTrack(object room)
-        {
-            if (room == null) return "";
-            var trackProps = new[] { "MenuTracks", "Track", "TrackName", "CurrentTrack" };
-            foreach (var propName in trackProps)
-            {
-                var prop = room.GetType().GetProperty(propName);
-                if (prop != null)
-                {
-                    var value = prop.GetValue(room);
-                    if (value != null) return value.ToString();
-                }
-            }
-            return "";
-        }
-
-        string GetRoomMode(object room)
-        {
-            if (room == null) return "";
-            var modeProps = new[] { "Mode", "GameMode", "RoomType", "m_roomType" };
-            foreach (var propName in modeProps)
-            {
-                var prop = room.GetType().GetProperty(propName);
-                if (prop != null)
-                {
-                    var value = prop.GetValue(room);
-                    if (value != null) return value.ToString();
-                }
-            }
-            return "";
-        }
-
-        void TryJoinAvailableLobby(GkNetMgr netMgr)
-        {
-            var currentRoom = GetCurrentRoom(netMgr);
-            if (currentRoom != null) return;
-            
-            var stateProp = netMgr.GetType().GetProperty("State");
-            if (stateProp != null)
-            {
-                var state = stateProp.GetValue(netMgr);
-                var stateStr = state.ToString();
-                if (stateStr.Contains("Connected") || stateStr.Contains("Joined"))
-                {
-                    Logger.LogInfo("Attempting to join lobby...");
-                    var joinRoomMethods = netMgr.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance);
-                    foreach (var method in joinRoomMethods)
+                    if (MenuModeField != null)
                     {
-                        if (method.Name.Contains("JoinRoom") || method.Name.Contains("JoinOrCreate"))
-                        {
-                            Logger.LogInfo("Found join method: " + method.Name);
-                            try
-                            {
-                                var parameters = method.GetParameters();
-                                object[] args = new object[parameters.Length];
-                                for (int i = 0; i < args.Length; i++)
-                                {
-                                    args[i] = GetDefaultValue(parameters[i].ParameterType);
-                                }
-                                method.Invoke(netMgr, args);
-                            }
-                            catch { }
-                        }
+                        MenuModeField.SetValue(Menu, room.GameModeType);
+                    }
+
+                    if (MenuRoomField != null)
+                    {
+                        MenuRoomField.SetValue(Menu, room);
                     }
                 }
             }
-        }
-
-        object GetDefaultValue(System.Type t)
-        {
-            if (t.IsValueType) return System.Activator.CreateInstance(t);
-            return null;
-        }
-
-        void ConnectToPhoton(GkNetMgr netMgr)
-        {
-            var connectMethod = netMgr.GetType().GetMethod("Connect");
-            if (connectMethod != null)
+            catch (Exception ex)
             {
-                try
-                {
-                    connectMethod.Invoke(netMgr, new object[] { 0, true });
-                }
-                catch { }
+                Logger.LogWarning("Could not prepare the join screen: " + ex.Message);
+            }
+
+            GkNetMgr.Instance.JoinRoom(room);
+            float t = 0f;
+            while (GkNetMgr.Instance.State == GkNetMgr.ConnectionState.JOINING_ROOM && t < 15f)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
             }
         }
 
-        void OnDisable()
+        GkNetMgr.Room FindJoinable()
         {
-            harmony?.UnpatchSelf();
+            GkNetMgr.Room best = null;
+            List<GkNetMgr.Room> rooms = GkNetMgr.Instance.RoomsList;
+            if (rooms == null)
+            {
+                return null;
+            }
+
+            string mode = (modeFilter.Value ?? "Any").Trim().ToLowerInvariant();
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                GkNetMgr.Room room = rooms[i];
+                if (room == null || !room.IsOpen || !room.IsJoinable(false))
+                {
+                    continue;
+                }
+
+                float until;
+                if (skipped.TryGetValue(room.Id, out until) && Time.unscaledTime < until)
+                {
+                    continue;
+                }
+
+                if (room.NbPlayers < minPlayers.Value || room.NbPlayers > maxPlayers.Value)
+                {
+                    continue;
+                }
+
+                if (mode == "singlerace" && room.GameModeType != E_GameModeType.SINGLE)
+                {
+                    continue;
+                }
+
+                if (mode == "grandprix" && room.GameModeType != E_GameModeType.CHAMPIONSHIP)
+                {
+                    continue;
+                }
+
+                // Prefer the lobby with the most people in it: that is the one that will start soonest.
+                if (best == null || room.NbPlayers > best.NbPlayers)
+                {
+                    best = room;
+                }
+            }
+
+            return best;
+        }
+
+        // ------------------------------------------------------------------ regions
+
+        List<string> ParseRegions()
+        {
+            var list = new List<string>();
+            foreach (string part in (regionsEntry.Value ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string r = part.Trim().ToLowerInvariant();
+                if (r == "america" || r == "usa" || r == "na") r = "us";
+                if (r == "europe") r = "eu";
+                if (!list.Contains(r))
+                {
+                    list.Add(r);
+                }
+            }
+
+            if (list.Count == 0)
+            {
+                list.AddRange(new[] { "eu", "us", "asia" });
+            }
+
+            return list;
+        }
+
+        // Start with the server we are already on (no reconnect needed), then the others in the configured order.
+        static List<string> OrderFor(List<string> regions, string current)
+        {
+            var order = new List<string>();
+            foreach (string r in regions)
+            {
+                if (SameRegion(current, r))
+                {
+                    order.Add(r);
+                }
+            }
+
+            foreach (string r in regions)
+            {
+                if (!order.Contains(r))
+                {
+                    order.Add(r);
+                }
+            }
+
+            return order;
+        }
+
+        static bool SameRegion(string current, string wanted)
+        {
+            return !string.IsNullOrEmpty(current) && string.Equals(current, wanted, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string Label(string region)
+        {
+            switch (region)
+            {
+                case "eu": return "Europe";
+                case "us": return "America";
+                case "asia": return "Asia";
+                default: return region;
+            }
+        }
+
+        /// <summary>Photon's current region code ("eu", "us", "asia", sometimes with a suffix), read by reflection.</summary>
+        static string CurrentRegion()
+        {
+            try
+            {
+                foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type type = assembly.GetType("Photon.Pun.PhotonNetwork", false);
+                    if (type == null)
+                    {
+                        continue;
+                    }
+
+                    PropertyInfo property = type.GetProperty("CloudRegion", BindingFlags.Public | BindingFlags.Static);
+                    string code = property != null ? property.GetValue(null, null) as string : null;
+                    if (string.IsNullOrEmpty(code))
+                    {
+                        return null;
+                    }
+
+                    code = code.ToLowerInvariant();
+                    int slash = code.IndexOf('/');
+                    return slash >= 0 ? code.Substring(0, slash) : code;
+                }
+            }
+            catch
+            {
+            }
+
+            return null;
+        }
+
+        // ------------------------------------------------------------------ crossplay switch (same trick as GKFR.Crossplay)
+
+        void SetCrossplay(bool on)
+        {
+            try
+            {
+                if (!on || CrossplayField == null || GamePreferences.NetCrossPlatform == null)
+                {
+                    return;
+                }
+
+                if (!crossplayBefore.HasValue)
+                {
+                    crossplayBefore = GamePreferences.NetCrossPlatform.Value;
+                }
+
+                CrossplayField.SetValue(GamePreferences.NetCrossPlatform, true);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("Could not switch on crossplay: " + ex.Message);
+            }
+        }
+
+        void RestoreCrossplay()
+        {
+            // Leave it on after a join: the lobby may hold players from other platforms and the game filters the list again.
+            crossplayBefore = null;
+        }
+    }
+
+    [HarmonyPatch(typeof(MenuHDMultiplayerGameMode), nameof(MenuHDMultiplayerGameMode.Enter))]
+    static class MenuEnterPatch
+    {
+        static void Postfix(MenuHDMultiplayerGameMode __instance)
+        {
+            if (Plugin.Instance != null)
+            {
+                Plugin.Instance.OnMenuEntered(__instance);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MenuHDMultiplayerGameMode), nameof(MenuHDMultiplayerGameMode.Exit))]
+    static class MenuExitPatch
+    {
+        static void Postfix(MenuHDMultiplayerGameMode __instance)
+        {
+            if (Plugin.Instance != null)
+            {
+                Plugin.Instance.OnMenuExited(__instance);
+            }
         }
     }
 }

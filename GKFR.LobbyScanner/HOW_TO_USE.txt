@@ -1,0 +1,43 @@
+# Lobby Scanner
+
+## What it does
+Looks for an open multiplayer lobby for you and joins it. Garfield Kart keeps a separate list of lobbies
+for each server (Europe, America, Asia), and the game only ever shows you the server you picked. This mod
+visits all three, one after the other, until it finds a lobby with room in it, then joins.
+
+## Installation
+1. Copy GKFR.LobbyScanner.dll to BepInEx/plugins
+2. (Optional) Also install GKFR.Crossplay if you want lobbies made on other platforms too
+3. Launch the game
+
+## How to use
+1. Main menu > Multiplayer > pick any server > you arrive on the "Single Race / Grand Prix" screen.
+2. The scan starts by itself. A bar at the top of the screen tells you what it is doing
+   ("looking in Europe...", "Found a lobby... Joining...").
+3. When it joins, the game carries on exactly as if you had joined by hand (track selection screen).
+
+Keys (all changeable in BepInEx/config/gkfr.lobbyscanner.cfg):
+- F9   start / stop the scan (only on the Single Race / Grand Prix screen)
+- F10  turn auto join on / off. With auto join off the scan stops at the first lobby it finds and tells
+       you which server it is on, so you can join by hand.
+
+Leaving that screen (Back) or pressing a game mode button yourself stops the scan.
+
+## Settings (config file)
+- Scan.AutoStart        start scanning as soon as you open the join screen (default true)
+- Scan.Regions          servers to search, in order: eu, us, asia (default "eu,us,asia")
+- Scan.ListenSeconds    how long to wait for each server's lobby list (default 5)
+- Scan.MaxCycles        rounds through all servers before giving up, 0 = never give up (default 0)
+- Filter.GameMode       Any, SingleRace or GrandPrix
+- Filter.MinPlayers / MaxPlayers   only join lobbies with this many players inside (default 1 to 7)
+- Filter.IncludeOtherPlatforms     also join lobbies from other platforms (default true)
+- AutoJoin.Enabled      join automatically (default true)
+
+## Good to know
+- If nobody is hosting anywhere there is nothing to join. The mod never creates a lobby; it keeps
+  looking until you stop it.
+- Lobbies fill up fast. If a lobby is full by the time you arrive the mod skips it and keeps looking.
+- Everyone must have the same game version to play together.
+- Ping depends on the server: a lobby on the other side of the world will lag.
+- The F9 / F10 keys are also used by some other toolkit mods (Wireframe, Ghost Replay). Change the keys
+  in the config if they clash.

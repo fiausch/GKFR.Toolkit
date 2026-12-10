@@ -1,127 +1,109 @@
-# GKFR Lobby Scanner Mod
+GKFR.LobbyScanner 2.0.0 - technical description
+================================================
 
-## How to Use
+PURPOSE
+-------
+Automatically find an open multiplayer lobby on any of the three Photon regions (Europe "eu",
+America "us", Asia "asia") and join it. The vanilla game only ever shows the lobbies of the single region
+the player picked, so finding a game in a quiet region means backing out and picking another by hand.
 
-### Installation
-1. Copy `GKFR.LobbyScanner.dll` to your `BepInEx/plugins` folder
-2. Launch the game
+This document assumes you know nothing about Garfield Kart: Furious Racing (GKFR). Everything the mod
+relies on is explained below. Source references are to the decompiled Assembly-CSharp.dll.
 
-### Controls
-- **F9** - Toggle scanner on/off
-- **F10** - Manual scan for lobbies
+BACKGROUND: HOW GKFR DOES MULTIPLAYER
+-------------------------------------
+* Engine: Unity 2018.4, Mono. Mods are BepInEx 5 plugins; code changes use Harmony patches.
+* Networking: Photon PUN2 (Photon Unity Networking). Photon Cloud is split into REGIONS. A client is
+  connected to exactly one region at a time and can only see and join rooms created in that region.
+  GKFR region codes: "eu", "us", "asia".
+* Rooms ("lobbies"): a Photon room with custom properties: "g" game mode (Single Race / Grand Prix),
+  "p" creator's OS platform, "n" name, "c" creator id, "t" the track list, and so on. Max 8 players.
+* GkNetMgr: the game's own network manager (singleton, GkNetMgr.Instance). It wraps Photon.
+    - State (GkNetMgr.ConnectionState): DISCONNECTED, CONNECTING_TO_MASTER_SERVER,
+      CONNECTED_TO_MASTER_SERVER, CREATING_ROOM, JOINING_ROOM, LEAVING_ROOM, IN_ROOM.
+    - Connect(NetworkType.PHOTON_CLOUD) / Disconnect() / JoinRoom(GkNetMgr.Room).
+    - RoomsList: the list of rooms of the CURRENT region. It is rebuilt by GkNetMgr.OnRoomListUpdate every
+      time Photon sends a lobby update, and cleared when connecting to a master server.
+    - GkNetMgr.Room (id, name, game mode, IsOpen, NbPlayers, Platform, ...) and Room.IsJoinable(bool).
+* Choosing a region: PhotonPun2NetworkMgr.ForcedRegion (public static string). When connecting, the game
+  copies it into Photon's AppSettings.FixedRegion and then resets it to "". So to connect to a region you
+  set ForcedRegion and then call GkNetMgr.Connect.
+* The join screen: class MenuHDMultiplayerGameMode ("Single Race" / "Grand Prix" buttons). Its private
+  fields m_chosenGameMode and m_currentPhotonRoom hold what is being joined; it listens for the network
+  events ROOM_JOINED (moves on to the track selection menu) and ROOM_ENTRY_FAILED (popup). Pressing a
+  button there runs JoinOrCreateRoom: join a random joinable room or CREATE one if there is none.
+  The static MenuHDMultiplayerGameMode.Creating is true when the player came to host.
+* Platform filter ("crossplay"): GkNetMgr.OnRoomListUpdate removes rooms whose Platform differs from this
+  machine's platform unless GamePreferences.NetCrossPlatform ("Net.CrossPlatform", default false) is on.
+  See GKFR.Crossplay. Wine / Proton report Windows.
 
-### Configuration
-Edit `BepInEx/config/com.gkfr.lobbyscanner.cfg`:
-- `General.Enabled` - Master switch (default: true)
-- `Input.ToggleKey` - Key to toggle (default: F9)
-- `Input.ManualScanKey` - Key to scan (default: F10)
-- `Scan.Interval` - Time between scans in seconds (default: 5)
-- `AutoJoin.Enabled` - Auto-join new lobbies (default: false)
-- `Filter.MinPlayers` - Minimum players required (default: 0)
-- `Filter.MaxPlayers` - Maximum players allowed (default: 8)
+HOW THE MOD WORKS
+-----------------
+1. Hooks. Harmony postfixes on MenuHDMultiplayerGameMode.Enter and .Exit keep Plugin.Menu pointing at the
+   open join screen (null when it is closed). Entering it starts the scan if Scan.AutoStart is on and the
+   player is not hosting (Creating == false). Exiting stops the scan.
 
-## Code Explanation
+2. The scan is ONE coroutine (ScanLoop), so there is no concurrent state to guard:
+     repeat (rounds):
+       order regions: the CURRENT region first (no reconnect needed), then the others as configured
+       for each region:
+         if not already connected to it: SwitchRegion(region)
+         listen up to Scan.ListenSeconds: every frame call FindJoinable()
+           - found + auto join on  -> JoinRoom(room); success if state becomes IN_ROOM; otherwise blacklist
+                                      the room id for 30 s and keep listening
+           - found + auto join off -> report it and stop
+       after all regions: pause Scan.RetrySeconds, start the next round (or give up after Scan.MaxCycles)
 
-### How It Works
+3. SwitchRegion: GkNetMgr.Disconnect(); wait until IsDisconnected (max a few seconds); set
+   PhotonPun2NetworkMgr.ForcedRegion = region; GkNetMgr.Connect(PHOTON_CLOUD); wait until the state is
+   CONNECTED_TO_MASTER_SERVER (max 20 s). Photon then joins the lobby and the game fills RoomsList.
+   The current region is read from Photon.Pun.PhotonNetwork.CloudRegion by reflection so the mod does not
+   need a compile-time reference to Photon.
 
-The Lobby Scanner mod scans for available multiplayer lobbies and can automatically join them.
+4. FindJoinable: scans GkNetMgr.RoomsList and keeps rooms that are open, Room.IsJoinable(false), not
+   blacklisted, inside the player-count window and matching Filter.GameMode. Among those the fullest
+   lobby wins (races start sooner).
 
-### Key Methods
+5. JoinRoom: writes the chosen mode and room into the menu's private fields (so the menu behaves exactly
+   as if the player had pressed the button) and calls GkNetMgr.Instance.JoinRoom(room). The menu's own
+   ROOM_JOINED handler then opens the track selection - the mod does not navigate anything itself.
 
-**ScanForLobbies()**
-```csharp
-void ScanForLobbies()
-{
-    var netMgr = GetGkNetMgr();  // Get Photon manager
-    
-    if (!GetIsConnected(netMgr)) {
-        ConnectToPhoton(netMgr);  // Connect to Photon
-        return;
-    }
-    
-    var currentRoom = GetCurrentRoom(netMgr);
-    if (currentRoom != null) {
-        ReportRoomInfo(currentRoom, netMgr);  // Report current room info
-    } else {
-        // Browsing: scan for available lobbies
-        if (autoJoinEnabled.Value) {
-            TryJoinAvailableLobby(netMgr);  // Auto-join if enabled
-        }
-    }
-}
-```
+6. Crossplay: with Filter.IncludeOtherPlatforms the mod flips the same hidden NetCrossPlatform value as
+   GKFR.Crossplay (reflection on ConsoleVariable<bool>.m_value) while scanning. It deliberately leaves it
+   on afterwards: the room list is rebuilt by Photon at unpredictable times, so restoring it could hide
+   a room you are about to join. It is not written to the game's save file by the mod.
 
-### Room Information Extraction
+7. Stop conditions (MustStop): plugin disabled, join screen closed, Creating == true, or the network state
+   is CREATING_ROOM / IN_ROOM (the player already hosts or joined by hand).
 
-Uses reflection to access Photon Room properties:
-- **RoomName/RoomId/Name** - Lobby name
-- **Players** - Player list (to get count)
-- **MaxPlayers** - Maximum players in lobby
-- **MasterClientRoomId** - Master client ID
-- **MenuTracks/Track** - Current track
-- **Mode/GameMode** - Game mode
+8. UI: a single IMGUI box at the top of the screen (OnGUI) showing the status text. Logs go to the
+   BepInEx console / LogOutput.log with the same text.
 
-```csharp
-string GetRoomName(object room)
-{
-    var nameProps = new[] { "RoomName", "RoomId", "Name", "Id", "m_roomName" };
-    foreach (var propName in nameProps) {
-        var prop = room.GetType().GetProperty(propName);
-        if (prop != null) {
-            var value = prop.GetValue(room);
-            if (value != null) return value.ToString();
-        }
-    }
-    return "Unknown";
-}
-```
+CONFIG (BepInEx/config/gkfr.lobbyscanner.cfg)
+---------------------------------------------
+General.Enabled; Input.ToggleKey (F9) / Input.AutoJoinKey (F10); Scan.AutoStart, Scan.Regions,
+Scan.ListenSeconds (2-30), Scan.MaxCycles, Scan.RetrySeconds; AutoJoin.Enabled; Filter.GameMode,
+Filter.MinPlayers, Filter.MaxPlayers, Filter.IncludeOtherPlatforms.
 
-### Auto-Join Logic
+LIMITS AND RISKS (read before changing things)
+----------------------------------------------
+* STATUS: written from the decompiled code and compile-checked, but not yet run against live Photon
+  lobbies. Treat region switching as the part most likely to need tuning.
+* Reconnecting while the join screen is open is not something the vanilla UI does; the menu stays open
+  and is only told about the network state. If a future game update makes the menu react to
+  DISCONNECTION events, SwitchRegion would need to suppress them.
+* Joining needs the same game version as the host and a free slot; lobbies can fill between the list
+  update and the join request (handled by the blacklist + retry).
+* Photon rate-limits connection churn. Do not set ListenSeconds very low; with 3 regions a round costs
+  roughly 3 x (connect time + ListenSeconds).
+* The mod never creates a room. If every region is empty it simply keeps looping until MaxCycles.
+* Members touched by reflection: PhotonPun2NetworkMgr.ForcedRegion, ConsoleVariable<bool>.m_value,
+  MenuHDMultiplayerGameMode.m_chosenGameMode / m_currentPhotonRoom, PhotonNetwork.CloudRegion.
+  A game update that renames them breaks the mod; a missing field is logged rather than thrown.
+* No code is shared with GKFR.ModLoader beyond the Id / DisplayName / Enabled properties the ModLoader
+  looks for to list the mod.
 
-```csharp
-void TryJoinAvailableLobby(GkNetMgr netMgr)
-{
-    if (GetCurrentRoom(netMgr) != null) return;  // Already in a room
-    
-    // Find join methods via reflection
-    var joinMethods = netMgr.GetType().GetMethods();
-    foreach (var method in joinMethods) {
-        if (method.Name.Contains("JoinRoom") || method.Name.Contains("JoinOrCreate")) {
-            // Try to invoke the join method
-            method.Invoke(netMgr, GetParameters(method));
-        }
-    }
-}
-```
-
-### State Management
-
-```
-scannerActive     - Whether scanning is active
-lastScanTime      - When last scan was performed
-seenLobbies       - HashSet to avoid duplicate log entries
-currentLobbies    - List of currently found lobbies
-```
-
-### Scanning Cycle
-
-```csharp
-void Update()
-{
-    if (scannerActive && Time.time >= lastScanTime + scanInterval.Value) {
-        ScanForLobbies();  // Periodic scan
-        lastScanTime = Time.time;
-    }
-    
-    if (Input.GetKeyDown(manualScanKey.Value)) {
-        ScanForLobbies();  // Manual scan
-    }
-}
-```
-
-## Technical Details
-
-- **Assembly**: GKFRAssembly-CSharp.dll
-- **Patch Strategy**: None - reflection-based Photon integration
-- **Collision Handling**: None - read-only scanning
-- **Performance**: O(n) where n = number of lobbies discovered
+FILES
+-----
+Plugin.cs               everything: config, scan coroutine, menu patches, IMGUI status bar
+GKFR.LobbyScanner.csproj  net46 build, version 2.0.0
