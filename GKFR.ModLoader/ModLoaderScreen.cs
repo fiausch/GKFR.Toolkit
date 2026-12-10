@@ -642,7 +642,14 @@ namespace GKFR.ModLoader
             }
 
             statusText.color = error ? style.Bad : style.Good;
-            statusText.text = Ui.Escape(message);
+            // Long messages (paths) would run into the key hints; the full text goes to the log.
+            string shown = message ?? "";
+            if (shown.Length > 52)
+            {
+                shown = shown.Substring(0, 49) + "...";
+            }
+
+            statusText.text = Ui.Escape(shown);
             if (!string.IsNullOrEmpty(message))
             {
                 if (error)
@@ -852,7 +859,7 @@ namespace GKFR.ModLoader
             switch (e.State)
             {
                 case ModState.Active:
-                    sb.Append("DISABLE pauses it and stops it loading next launch. UNLOAD also removes its Harmony patches right now.");
+                    sb.Append("DISABLE pauses it and stops it loading next launch. UNLOAD stops it right now (removes its patches) and keeps it off next launch.");
                     break;
                 case ModState.Disabled:
                     sb.Append("ENABLE brings it back immediately (loading it if it was off at startup).");

@@ -97,26 +97,7 @@ namespace GKFR.ModLoader
                 SetRuntime(e, false);
             }
 
-            if (e.FileExists && !e.FileDisabled)
-            {
-                try
-                {
-                    string target = e.FilePath + ".disabled";
-                    if (File.Exists(target))
-                    {
-                        File.Delete(target);
-                    }
-
-                    File.Move(e.FilePath, target);
-                    e.FilePath = target;
-                    e.FileDisabled = true;
-                }
-                catch (Exception ex)
-                {
-                    fileNote = " (the file is locked and could not be renamed, so it will load again next launch)";
-                    Plugin.Log.LogWarning("Could not rename " + e.FileName + ": " + ex.Message);
-                }
-            }
+            fileNote = DisableFile(e);
 
             return OpResult.Success(e.DisplayName + " disabled" + fileNote + ". Its patches stay active until you UNLOAD it or restart.");
         }
@@ -337,7 +318,41 @@ namespace GKFR.ModLoader
         /// Stops a plugin: removes its Harmony patches and destroys its component. Mono cannot free the
         /// assembly itself, so the code stays in memory until the game restarts.
         /// </summary>
+        /// <summary>Renames X.dll to X.dll.disabled so it is skipped on the next launch. Returns a note when that failed.</summary>
+        static string DisableFile(ModEntry e)
+        {
+            if (!e.FileExists || e.FileDisabled)
+            {
+                return "";
+            }
+
+            try
+            {
+                string target = e.FilePath + ".disabled";
+                if (File.Exists(target))
+                {
+                    File.Delete(target);
+                }
+
+                File.Move(e.FilePath, target);
+                e.FilePath = target;
+                e.FileDisabled = true;
+                return "";
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Could not rename " + e.FileName + ": " + ex.Message);
+                return " (the file is locked and could not be renamed, so it will load again next launch)";
+            }
+        }
+
         public static OpResult Unload(ModEntry e)
+        {
+            return Unload(e, true);
+        }
+
+        /// <summary>Stops the mod now. With keepOff (the default) it also stays off next launch; Reload passes false.</summary>
+        public static OpResult Unload(ModEntry e, bool keepOff)
         {
             if (e.IsSelf)
             {
@@ -376,7 +391,8 @@ namespace GKFR.ModLoader
 
             Chainloader.PluginInfos.Remove(guid);
             Plugin.Log.LogInfo("Unloaded " + name + " (" + removed + " Harmony patches removed)");
-            return OpResult.Success("Unloaded " + name + " (" + removed + " patches removed). Restart the game to free its code completely.");
+            string note = keepOff ? DisableFile(e) : "";
+            return OpResult.Success("Unloaded " + name + " (" + removed + " patches removed)" + (keepOff ? ", and it stays off next launch" : "") + note + ". ENABLE brings it back.");
         }
 
         public static OpResult Reload(ModEntry e)
@@ -395,7 +411,7 @@ namespace GKFR.ModLoader
             string name = e.DisplayName;
             if (e.Loaded)
             {
-                OpResult unloaded = Unload(e);
+                OpResult unloaded = Unload(e, false);
                 if (!unloaded.Ok)
                 {
                     return unloaded;
@@ -423,7 +439,7 @@ namespace GKFR.ModLoader
             string path = e.FilePath;
             if (e.Loaded)
             {
-                Unload(e);
+                Unload(e, false);
             }
 
             try
@@ -524,6 +540,10 @@ namespace GKFR.ModLoader
                     if (!(LinuxHost.IsWine && LinuxHost.OpenFolder(folder)))
                     {
                         Process.Start(folder);
+                        if (LinuxHost.IsWine)
+                        {
+                            return OpResult.Success("Opened Wine's file window: your desktop's file manager is not reachable from the game (see the log).");
+                        }
                     }
                 }
 

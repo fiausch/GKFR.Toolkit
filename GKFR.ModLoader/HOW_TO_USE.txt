@@ -2,7 +2,8 @@
 
 ## Description
 An in-game mod manager built into the main menu. A MOD LOADER button sits between CREDITS and QUIT and
-opens a screen that uses the game's own fonts and button art. No separate window, no hotkey.
+opens a screen that uses the game's own fonts and button art. F1 opens a small extra window
+(enable / disable / load / unload only).
 
 ## Installation
 1. Copy GKFR.ModLoader.dll to BepInEx/plugins
@@ -12,23 +13,34 @@ opens a screen that uses the game's own fonts and button art. No separate window
 Works with keyboard and controller like every other menu (the game ignores the mouse in menus):
 - Arrows / D-pad: move       - Enter / A: select       - Esc / B: back
 
+## The F1 window
+Press F1 anywhere in the game for a small window that does only four things:
+- Enable / Disable a mod
+- Unload a mod
+- Load mod... (your desktop's file dialog; on Linux/Proton it tries kdialog/zenity) or type a path and press Load
+- Refresh the list
+Change the key with General.WindowKey in the config. The rest is in the MOD LOADER menu below.
+
 ## Tabs
 MODS   - every plugin and library in BepInEx/plugins with its status.
          Selecting a row shows its details; pressing it enables or disables the mod.
          SEARCH (type with the keyboard, Enter to finish), FILTER (all / active / disabled / errors),
          REFRESH (rescan the folder), LOAD MOD... (in-game file browser, see below).
-         Side buttons: ENABLE/DISABLE, RELOAD (hot reload from disk), UNLOAD (remove its Harmony patches),
+         Side buttons: ENABLE/DISABLE, RELOAD (hot reload from disk), UNLOAD (stops it now and keeps it off next launch),
          REMOVE (moves the file to BepInEx/GKFR.ModLoader/removed), OPEN FOLDER.
 LOGS   - live BepInEx log, filter by level, page back through history, copy or save it.
 TOOLS  - enable/disable all, save reports (mod list, logs, Harmony patches, menu UI hierarchy, full report)
          into BepInEx/GKFR.ModLoader/dumps, copy the mod list, open folders.
 
 ## LOAD MOD...
-Browse drives and folders inside the game, pick a .dll and confirm. It is copied to BepInEx/plugins
+Opens the system file dialog (Windows dialog; on Linux/Proton your desktop's dialog when reachable). BROWSE opens
+the in-game file browser instead. You can also drag a .dll from your file manager onto the game window while
+the main menu is open. Pick a .dll and confirm. It is copied to BepInEx/plugins
 (configurable) and started immediately, no restart needed.
 
 ## Configuration (BepInEx/config/gkfr.modloader.cfg)
-- Load dialog: LastFolder, CopyToPlugins
+- General: WindowKey
+- Load dialog: LastFolder, CopyToPlugins, UseSystemDialog, AllowDragAndDrop
 - Logs: BufferLines
 - Theme: UseGameButtonArt, TextColor, AccentColor, PanelColor, TitleColor
 

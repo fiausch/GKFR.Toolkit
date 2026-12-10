@@ -3,6 +3,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using UnityEngine;
 
 namespace GKFR.ModLoader
 {
@@ -10,6 +11,7 @@ namespace GKFR.ModLoader
     {
         public static ConfigEntry<string> LastFolder;
         public static ConfigEntry<bool> CopyOnLoad;
+        public static ConfigEntry<KeyCode> WindowKey;
         public static ConfigEntry<bool> UseNativeDialog;
         public static ConfigEntry<bool> AllowDragDrop;
         public static ConfigEntry<int> LogBufferSize;
@@ -25,7 +27,7 @@ namespace GKFR.ModLoader
     {
         public const string PluginGuid = "gkfr.modloader";
         public const string PluginName = "Tera GKFR Mod Loader";
-        public const string PluginVersion = "2.1.7";
+        public const string PluginVersion = "2.2.1";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -35,6 +37,8 @@ namespace GKFR.ModLoader
             Instance = this;
             Log = Logger;
 
+            Settings.WindowKey = Config.Bind("General", "WindowKey", KeyCode.F1,
+                "Opens the small mod window (enable / disable / load / unload). The full screen is the MOD LOADER button on the main menu.");
             Settings.LastFolder = Config.Bind("Load dialog", "LastFolder", "",
                 "Folder the in-game 'Load mod' dialog opens in. Updated automatically.");
             Settings.CopyOnLoad = Config.Bind("Load dialog", "CopyToPlugins", true,
@@ -54,11 +58,23 @@ namespace GKFR.ModLoader
 
             LogBuffer.Install(Settings.LogBufferSize.Value);
             new Harmony(PluginGuid).PatchAll();
-            Logger.LogInfo(PluginName + " " + PluginVersion + " ready: open it from the MOD LOADER button on the main menu.");
+            Logger.LogInfo(PluginName + " " + PluginVersion + " ready: open it from the MOD LOADER button on the main menu, or press " + Settings.WindowKey.Value + " for the quick window.");
+        }
+
+        readonly QuickWindow window = new QuickWindow();
+
+        void OnGUI()
+        {
+            window.OnGUI();
         }
 
         void Update()
         {
+            if (Input.GetKeyDown(Settings.WindowKey.Value))
+            {
+                window.Toggle();
+            }
+
             string[] files = NativeWindow.TakeDropped();
             if (files != null && Settings.AllowDragDrop.Value)
             {
