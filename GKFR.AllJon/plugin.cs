@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace GKFR.AllJon
 {
-    [BepInPlugin(PluginGuid, "Tera GKFR All Jon", "1.0.0")]
+    [BepInPlugin(PluginGuid, "Fiausch GKFR All Jon", "1.0.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.alljon";
@@ -44,7 +44,7 @@ namespace GKFR.AllJon
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(Assembly.GetExecutingAssembly());
             
-            Logger.LogInfo("Tera GKFR All Jon loaded. AI: " + (Enabled ? "Disabled" : "Enabled") + ". Toggle with " + toggleKey.Value + " (no restart needed).");
+            Logger.LogInfo("Fiausch GKFR All Jon loaded. AI: " + (Enabled ? "Disabled" : "Enabled") + ". Toggle with " + toggleKey.Value + " (no restart needed).");
         }
 
         void Update()

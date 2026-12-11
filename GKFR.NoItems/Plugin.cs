@@ -12,7 +12,7 @@ namespace GKFR.NoItems
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.noitems";
-        public const string PluginName = "Tera GKFR No Items";
+        public const string PluginName = "Fiausch GKFR No Items";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -43,7 +43,7 @@ namespace GKFR.NoItems
             disableAllItems = Config.Bind("General", "DisableAllItems", false, "Disable all items completely");
             whitelistItems = Config.Bind("General", "WhitelistItems", "", "Comma-separated list of item names to allow (empty = all disabled)");
 
-            Logger.LogInfo("Tera GKFR No Items loaded. Toggle with " + toggleKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR No Items loaded. Toggle with " + toggleKey.Value + ".");
         }
 
         void Update()

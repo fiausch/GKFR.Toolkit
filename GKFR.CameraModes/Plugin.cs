@@ -16,7 +16,7 @@ namespace GKFR.CameraModes
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.cameramodes";
-        public const string PluginName = "Tera GKFR Camera Modes";
+        public const string PluginName = "Fiausch GKFR Camera Modes";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -53,7 +53,7 @@ namespace GKFR.CameraModes
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(CameraModesPatches));
             
-            Logger.LogInfo("Tera GKFR Camera Modes loaded. Press " + toggleKey.Value + " to cycle modes.");
+            Logger.LogInfo("Fiausch GKFR Camera Modes loaded. Press " + toggleKey.Value + " to cycle modes.");
         }
 
         void Start()

@@ -1,0 +1,120 @@
+GKFR.Optimizer 1.0.0 - technical description
+=============================================
+
+PURPOSE
+-------
+Raise frame rate / reduce stutter by lowering rendering and engine overhead at runtime, using only public
+Unity APIs, with no changes to the game files. Presets Off / Balanced / Aggressive / Potato / Custom.
+
+BACKGROUND FOR READERS NEW TO GKFR
+----------------------------------
+* Garfield Kart: Furious Racing (GKFR) is a Unity 2018.4 game (Mono scripting backend, built-in render
+  pipeline, not URP/HDRP). Mods are BepInEx 5 plugins (BaseUnityPlugin) in BepInEx/plugins.
+* Unity's QualitySettings class holds the global graphics options. The game has several quality levels
+  (names from QualitySettings.names) chosen in its Options menu (MenuHDOptions calls
+  QualitySettings.SetQualityLevel). Switching level makes Unity reset EVERY QualitySettings value to that
+  level's preset. EntryPoint.cs also sets QualitySettings.lodBias once at start based on GPU and
+  resolution, and ChangeDistanceShadow.cs changes QualitySettings.shadowDistance when the kart drives
+  through trigger zones. Some game code therefore writes these values after us; we re-assert periodically.
+* MirrorReflection.cs is the game's planar reflection component (water / mirror surfaces): for each one it
+  renders the scene a second time into a RenderTexture of size m_TextureSize. Shrinking that texture is
+  one of the biggest single GPU savings on tracks that use it.
+* Tracks are made of several additively loaded scenes behind a loading screen (LoadingManager). We use the
+  loading screen to hide garbage collection.
+
+DESIGN RULES
+------------
+1. Only lower quality. Every cap is written as min(current, cap) (or max for texture limit / LOD level).
+   A user who already runs low settings is never pushed higher.
+2. Everything reversible. Snapshot (original QualitySettings, fps cap, vsync, log flags, resolution) is
+   taken at start; per-object originals (camera HDR/MSAA/far clip, disabled components, particle
+   maxParticles, mirror texture size) are stored in dictionaries. Revert() restores all of it. It runs
+   when the preset changes, when the mod is disabled and in OnDestroy.
+3. Never touch gameplay: no physics, no Time.timeScale, no fixedDeltaTime, no items / AI / network code.
+4. Cheap itself: the periodic work runs every Advanced.ScanSeconds (default 3 s) and only writes values
+   that differ; object scans use Camera.allCameras and FindObjectsOfType on small sets.
+
+USER RESOLUTION
+---------------
+DrawResolution() (IMGUI) lets the player type a width and height, pick a scale percentage of the original
+size, or choose windowed / fullscreen. ApplyUserResolution stores Display.Width / Height / Fullscreen in the
+config and calls Screen.SetResolution once (SetResolutionNow); Reapply applies a stored value at start-up.
+It is applied once, not every scan, so the game cannot be fought over resolution. The original size is in
+the Snapshot (ResW / ResH / Fullscreen) so ResetResolution and Revert can restore it. A user resolution
+overrides the preset's ResolutionPercent.
+
+FILES
+-----
+Profile.cs   The Profile class (one full rule set) and Profile.For(Preset). All presets are defined
+             here: edit this file to retune a preset.
+Plugin.cs    Config binding, Snapshot / Revert, ApplyGlobals, ScanObjects, scene hook, stats, IMGUI window.
+
+WHAT EACH RULE DOES
+-------------------
+Frame pacing
+  TargetFps       Application.targetFrameRate (-1 = uncapped in Unity). 0 in a profile means uncapped.
+  VSyncOff        QualitySettings.vSyncCount = 0 (removes waiting for the monitor refresh; may tear).
+Shadows (usually the biggest GPU cost)
+  ShadowMode      QualitySettings.shadows: Disable, or HardOnly (cheaper than soft filtering).
+  ShadowDistanceCap / ShadowCascadesMax / ShadowResolutionMax  fewer, smaller shadow maps.
+Global quality
+  PixelLightsMax  QualitySettings.pixelLightCount: forward rendering draws every object once more per
+                  extra pixel light, so 1 instead of 4 roughly removes several draw passes.
+  AnisotropicOff, MsaaOff, SoftParticlesOff, ReflectionProbesOff  turn those features off.
+  TextureLimit    QualitySettings.masterTextureLimit: 1 = skip the top mip level of every texture
+                  (a quarter of the video memory). Unity reloads textures when it changes (a hitch).
+  LodBiasMax, MaximumLodLevel  models switch to cheaper LODs sooner / never use the best LOD.
+  ParticleRaycastBudgetMax, SkinWeightsMax  smaller budgets for particle collision and bone skinning.
+Per camera (ScanObjects, every ScanSeconds, new cameras are picked up automatically)
+  CameraHdrOff / CameraMsaaOff / FarClipCap   Camera.allowHDR / allowMSAA / farClipPlane.
+  KillImageEffects  Disables MonoBehaviours on cameras whose TYPE NAME contains a word from
+                  Advanced.ImageEffectNames (Bloom, SSAO, MotionBlur, DepthOfField, ...), except those
+                  matching Advanced.ImageEffectKeep. The component is only disabled (enabled=false) and
+                  remembered, then re-enabled by Revert(). Name matching is deliberately generic because
+                  the effect set is not known at compile time; extend the list if you find another.
+Scene objects
+  ParticleMaxCap  ParticleSystem.main.maxParticles ceiling for every particle system found.
+  MirrorTextureMax  MirrorReflection.m_TextureSize ceiling.
+Engine overhead
+  QuietLogs       Application.SetStackTraceLogType(Log/Warning, None) and Debug.unityLogger.logEnabled
+                  = false. Unity builds a stack trace for every Debug.Log; games that log every frame
+                  lose real CPU time. Side effect: BepInEx's capture of game messages stops (our own
+                  logger is not affected).
+  CollectOnSceneLoad / UnloadUnusedOnSceneLoad  GC.Collect() and Resources.UnloadUnusedAssets() once after
+                  each SceneManager.sceneLoaded (set pendingGc, executed next Update), so the pause lands
+                  on the loading screen instead of mid-race.
+  ResolutionPercent  Screen.SetResolution(w*percent, h*percent). Only when below 100 (Potato uses 75).
+                  Screen size is restored by Revert().
+
+HANDLING THE GAME CHANGING SETTINGS
+-----------------------------------
+* Quality level change (options menu): Update compares QualitySettings.GetQualityLevel() with the last
+  value. Unity just reset every setting, so the current values are clean: OnQualityLevelChanged re-takes the
+  snapshot (keeping the old frame cap / logging / resolution originals, which Unity does not reset) and
+  re-applies the active profile.
+* lodBias / shadowDistance / fps cap written by game code: ApplyGlobals runs again every ScanSeconds.
+* Preset changed (window or config): Update sees presetEntry != appliedPreset and runs Reapply(true):
+  Revert, re-snapshot, apply the new profile.
+
+CONFIG (BepInEx/config/gkfr.optimizer.cfg)
+------------------------------------------
+General.Enabled, General.Preset, Input.WindowKey (End), Overlay.ShowFps, Advanced.ScanSeconds,
+Advanced.ImageEffectNames, Advanced.ImageEffectKeep, and the whole [Custom] section (one entry per
+Profile field, defaults = Aggressive). [Custom] values are read once at start-up.
+
+STATS WINDOW
+------------
+Update stores unscaledDeltaTime in a ring buffer of the last 240 frames. Every 0.5 s ComputeStats shows
+average FPS and "1% low" = FPS of the 99th-percentile (slowest) frame time. IMGUI window (GUILayout.Window)
+with preset buttons and an enable toggle. The window key does not block game input.
+
+LIMITS AND RISKS
+----------------
+* Compile-checked only; not yet profiled in the real game. Gains depend on the GPU: shadow and
+  pixel-light caps matter most on weak GPUs, logging and GC changes on weak CPUs.
+* KillImageEffects matches by type name. If the game ships a component whose name matches but is needed
+  for visuals or gameplay, add a word to ImageEffectKeep.
+* Other mods: if another mod also writes QualitySettings, the last writer wins every
+  ScanSeconds.
+* Under Proton the limiting factor is often shader compilation and DXVK, which this mod cannot fix.
+* FarClipCap can cause visible pop-in because tracks have long view distances; off in all presets.

@@ -19,7 +19,7 @@ namespace GKFR.ItemMultiplier
         // These are constants - values that never change
         // const means the value is fixed at compile time
         public const string PluginGuid = "gkfr.itemmultiplier";
-        public const string PluginName = "Tera GKFR Item Multiplier";
+        public const string PluginName = "Fiausch GKFR Item Multiplier";
         public const string PluginVersion = "1.0.0";
 
         // ConfigEntry<T> is a BepInEx type that stores configuration values
@@ -101,7 +101,7 @@ namespace GKFR.ItemMultiplier
             ApplyPatches();
 
             // Log a message to show the plugin loaded successfully
-            Logger.LogInfo("Tera GKFR Item Multiplier loaded. Multiplier: " + Multiplier);
+            Logger.LogInfo("Fiausch GKFR Item Multiplier loaded. Multiplier: " + Multiplier);
         }
 
         // Update is called every frame by Unity
@@ -118,6 +118,11 @@ namespace GKFR.ItemMultiplier
 
         // OnGUI is called by Unity for rendering the GUI (Graphical User Interface)
         // This is where we draw our settings window
+        void LateUpdate()
+        {
+            GKFR.Shared.CursorGuard.Set(this, showWindow);
+        }
+
         void OnGUI()
         {
             // Only draw the window if it should be visible
@@ -128,7 +133,7 @@ namespace GKFR.ItemMultiplier
 
             // GUI.Window draws a draggable window
             // Parameters: (window ID, position, draw function, title)
-            windowRect = GUI.Window(0x49494949, windowRect, DrawSettings, "Tera Item Multiplier  F4 close");
+            windowRect = GUI.Window(0x49494949, windowRect, DrawSettings, "Fiausch Item Multiplier  F4 close");
         }
 
         // This function draws the contents of the settings window

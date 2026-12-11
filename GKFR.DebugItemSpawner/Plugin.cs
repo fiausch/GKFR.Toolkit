@@ -12,7 +12,7 @@ namespace GKFR.DebugItemSpawner
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.debugitemspawner";
-        public const string PluginName = "Tera GKFR Debug Item Spawner";
+        public const string PluginName = "Fiausch GKFR Debug Item Spawner";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -66,7 +66,7 @@ namespace GKFR.DebugItemSpawner
 
             harmony = new Harmony(PluginGuid);
             
-            Logger.LogInfo("Tera GKFR Debug Item Spawner loaded.");
+            Logger.LogInfo("Fiausch GKFR Debug Item Spawner loaded.");
             Logger.LogInfo("Item 1-9: " + string.Join(", ", ITEM_NAMES.Skip(1).Take(9).ToArray()));
             Logger.LogInfo("Item 0: Give all items. R: Reset all items.");
         }

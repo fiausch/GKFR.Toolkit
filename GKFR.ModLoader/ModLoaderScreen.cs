@@ -821,11 +821,11 @@ namespace GKFR.ModLoader
             bool plugin = e != null && e.IsPlugin && !e.IsSelf;
             bool active = e != null && e.State == ModState.Active;
             detailBtns[0].Text = active ? "DISABLE" : "ENABLE";
-            detailBtns[0].Interactable = plugin;
-            detailBtns[1].Interactable = plugin && e.FileExists && !e.FileDisabled;
-            detailBtns[2].Interactable = plugin && e.Loaded;
-            detailBtns[3].Interactable = e != null && !e.IsSelf && e.FileExists;
-            detailBtns[4].Interactable = e != null && e.FilePath.Length > 0;
+            detailBtns[0].InFiauschctable = plugin;
+            detailBtns[1].InFiauschctable = plugin && e.FileExists && !e.FileDisabled;
+            detailBtns[2].InFiauschctable = plugin && e.Loaded;
+            detailBtns[3].InFiauschctable = e != null && !e.IsSelf && e.FileExists;
+            detailBtns[4].InFiauschctable = e != null && e.FilePath.Length > 0;
 
             if (e == null)
             {
@@ -1125,8 +1125,8 @@ namespace GKFR.ModLoader
             logInfo.text = (lines.Count == 0 ? "No log lines." : "Lines " + (start + 1) + "-" + end + " of " + lines.Count) +
                            "     Page " + (logPage + 1) + "/" + pages + (logPage == 0 ? "     (live)" : "");
             levelBtn.Text = "LEVEL: " + LogLevelNames[logLevel];
-            olderBtn.Interactable = logPage < pages - 1;
-            newerBtn.Interactable = logPage > 0;
+            olderBtn.InFiauschctable = logPage < pages - 1;
+            newerBtn.InFiauschctable = logPage > 0;
         }
 
         void CopyLogs()

@@ -18,7 +18,7 @@ namespace GKFR.LobbyScanner
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.lobbyscanner";
-        public const string PluginName = "Tera GKFR Lobby Scanner";
+        public const string PluginName = "Fiausch GKFR Lobby Scanner";
         public const string PluginVersion = "2.0.0";
 
         internal static Plugin Instance;
@@ -50,7 +50,7 @@ namespace GKFR.LobbyScanner
         // Rooms that refused us recently (full by the time we arrived...): not tried again for a while.
         readonly Dictionary<string, float> skipped = new Dictionary<string, float>();
 
-        static readonly FieldInfo CrossplayField = AccessTools.Field(typeof(ConsoleVariable<bool>), "m_value");
+        static readonly FieldInfo CrossplayField = AccessTools.Field(typeof(GamePreferences.ConsoleVariable<bool>), "m_value");
         bool? crossplayBefore;
 
         static readonly FieldInfo MenuModeField = AccessTools.Field(typeof(MenuHDMultiplayerGameMode), "m_chosenGameMode");

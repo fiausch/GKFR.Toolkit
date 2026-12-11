@@ -15,7 +15,7 @@ namespace GKFR.ItemPreview
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.itempreview";
-        public const string PluginName = "Tera GKFR Item Preview";
+        public const string PluginName = "Fiausch GKFR Item Preview";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -51,7 +51,7 @@ namespace GKFR.ItemPreview
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(ItemPreviewPatches));
             
-            Logger.LogInfo("Tera GKFR Item Preview loaded. Press " + toggleKey.Value + " to toggle.");
+            Logger.LogInfo("Fiausch GKFR Item Preview loaded. Press " + toggleKey.Value + " to toggle.");
         }
 
         void Update()

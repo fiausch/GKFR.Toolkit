@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace GKFR.NoAI
 {
-    [BepInPlugin(PluginGuid, "Tera GKFR No AI", "1.0.6")]
+    [BepInPlugin(PluginGuid, "Fiausch GKFR No AI", "1.0.6")]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.noai";
@@ -44,7 +44,7 @@ namespace GKFR.NoAI
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(Assembly.GetExecutingAssembly());
             
-            Logger.LogInfo("Tera GKFR No AI loaded. AI: " + (Enabled ? "Disabled" : "Enabled") + ". Toggle with " + toggleKey.Value + " (no restart needed).");
+            Logger.LogInfo("Fiausch GKFR No AI loaded. AI: " + (Enabled ? "Disabled" : "Enabled") + ". Toggle with " + toggleKey.Value + " (no restart needed).");
         }
 
         void Update()

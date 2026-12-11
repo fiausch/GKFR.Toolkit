@@ -15,7 +15,7 @@ namespace GKFR.Crossplay
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.crossplay";
-        public const string PluginName = "Tera GKFR Crossplay";
+        public const string PluginName = "Fiausch GKFR Crossplay";
         public const string PluginVersion = "1.0.0";
 
         internal static ManualLogSource Log;
@@ -26,7 +26,7 @@ namespace GKFR.Crossplay
 
         // GamePreferences.NetCrossPlatform is a ConsoleVariable<bool>. Its Value property has no setter, but the value
         // lives in the protected field m_value, which is what the game reads (GkNetMgr.OnRoomListUpdate).
-        static readonly FieldInfo ValueField = AccessTools.Field(typeof(ConsoleVariable<bool>), "m_value");
+        static readonly FieldInfo ValueField = AccessTools.Field(typeof(GamePreferences.ConsoleVariable<bool>), "m_value");
         bool? original;
 
         public string Id => PluginGuid;

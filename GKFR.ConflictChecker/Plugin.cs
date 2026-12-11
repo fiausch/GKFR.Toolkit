@@ -17,7 +17,7 @@ namespace GKFR.ConflictChecker
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.conflictchecker";
-        public const string PluginName = "Tera GKFR Conflict Checker";
+        public const string PluginName = "Fiausch GKFR Conflict Checker";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -66,7 +66,7 @@ namespace GKFR.ConflictChecker
 
             harmony.PatchAll(typeof(ConflictCheckerPatches));
             
-            Logger.LogInfo("Tera GKFR Conflict Checker loaded.");
+            Logger.LogInfo("Fiausch GKFR Conflict Checker loaded.");
         }
 
         void RegisterMod(string name, string id, string[] incompatibleWith, string[] requires)

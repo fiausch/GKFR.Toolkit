@@ -1,0 +1,43 @@
+# Track Loader
+
+## What it does
+Replaces one of the game's 16 tracks with a custom track. You drop a track pack (a .gktrack file) into a
+folder, start the game, and that track now loads your scenes instead of the original ones.
+
+## Installation
+1. Copy GKFR.TrackLoader.dll to BepInEx/plugins
+2. Start the game once. It creates BepInEx/CustomTracks
+3. Put track packs (.gktrack files) into BepInEx/CustomTracks
+4. Start the game (or press Home and click "Rescan folder")
+
+## Using a track pack
+A pack is one file, for example MyTrack.gktrack. Optional files with the SAME name next to it:
+- MyTrack.txt  : text file with the lines below (all optional)
+      replaces = E2C3
+      name = My Track
+      author = Your Name
+- MyTrack.png  : the picture shown on the track's button in the menu
+
+"replaces" is the game track the pack takes over. The ids are E1C1 ... E4C4:
+E1 to E4 are the four cups, C1 to C4 are the four tracks of that cup.
+If there is no MyTrack.txt, the pack replaces the track whose id matches the name of its main scene
+(a scene called E2C3 replaces E2C3).
+
+Then play normally: pick that track in Single Race, Time Trial or a multiplayer vote. It loads your scenes.
+
+## The window (Home key)
+Lists every pack with its track, author and scene count. Tick or untick a pack to turn it on or off.
+"Rescan folder" re-reads the folder. Changes apply the next time a track loads.
+If two packs replace the same track, the first one (alphabetical) wins and the other shows "(overridden)".
+
+## Configuration (BepInEx/config/gkfr.trackloader.cfg)
+- General.Enabled        : master switch (default true)
+- General.TracksFolder   : folder with the packs (default CustomTracks, relative to BepInEx)
+- General.DisabledPacks  : managed by the window
+- Input.WindowKey        : key that opens the window (default Home)
+
+## Good to know
+- Online: EVERY player in a lobby needs the same pack, otherwise the players load different tracks.
+- Your times on a replaced track are NOT uploaded to the online leaderboards.
+- Switching the mod off puts the original tracks and menu pictures back.
+- Building a pack needs Unity 2018.4 and the game's scripts in the project. See mod_description.txt.

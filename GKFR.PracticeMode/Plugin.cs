@@ -12,7 +12,7 @@ namespace GKFR.PracticeMode
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.practicemode";
-        public const string PluginName = "Tera GKFR Practice Mode";
+        public const string PluginName = "Fiausch GKFR Practice Mode";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -47,7 +47,7 @@ namespace GKFR.PracticeMode
             noLapLimit = Config.Bind("Race", "NoLapLimit", true, "Disable lap limit");
             instantRespawn = Config.Bind("Race", "InstantRespawn", true, "Instant respawn on crash");
 
-            Logger.LogInfo("Tera GKFR Practice Mode loaded. Toggle with " + toggleKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR Practice Mode loaded. Toggle with " + toggleKey.Value + ".");
         }
 
         void Update()

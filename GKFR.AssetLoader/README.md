@@ -26,7 +26,7 @@ This mod intercepts Unity's asset loading and character model rendering to:
 
 Place the `CustomAssets` folder next to your game executable:
 ```
-/home/tera/.local/share/Steam/steamapps/common/Garfield Kart - Furious Racing/CustomAssets/
+/home/Fiausch/.local/share/Steam/steamapps/common/Garfield Kart - Furious Racing/CustomAssets/
 ```
 
 ## Usage

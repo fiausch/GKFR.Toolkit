@@ -1,0 +1,51 @@
+# Optimizer
+
+## What it does
+Makes the game run faster by lowering things that cost a lot of GPU / CPU time and that you barely
+notice while racing: shadows, extra per-pixel lights, particle counts, post-effects (bloom, blur, SSAO),
+model detail at a distance, reflections, logging overhead and garbage collection hitches. It also removes
+the frame-rate cap and vsync on the faster presets. It only ever LOWERS quality - it never raises anything
+above what you chose in the game's own settings - and everything is put back when you pick Off or remove
+the mod.
+
+## Installation
+1. Copy GKFR.Optimizer.dll to BepInEx/plugins
+2. Launch the game. The Aggressive preset is active straight away.
+
+## Presets
+- Off         nothing is changed
+- Balanced    safe: shadow distance 60 m, max 2 pixel lights, no soft particles, simpler far models,
+              particle and mirror caps, tidy memory on loading. Looks almost the same.
+- Aggressive  (default) big gain: no vsync / no fps cap, hard shadows only to 35 m, 1 pixel light, no
+              anti-aliasing, no anisotropic filtering, no bloom / blur / SSAO, 150 particles per effect,
+              low-res mirror reflections, simpler models, quiet logging. Plainer but fast.
+- Potato      lowest possible: no shadows, no pixel lights, half-size textures, simplest models, 40
+              particles per effect, 75% render resolution. Looks flat but runs on almost anything.
+- Custom      your own values: edit BepInEx/config/gkfr.optimizer.cfg, section [Custom], then restart.
+
+## The window
+Press End (change WindowKey in the config) to open the Optimizer window. It shows the current FPS, the
+1% low (the slowest 1% of frames - this is what feels like stutter) and the frame time. Click a preset to
+switch it live, or untick "Optimizer enabled" to go back to the game's own settings and compare.
+
+## Resolution
+The window has a Resolution section: type a width and height and press Apply, or click a scale button
+(85%, 75%, 66%, 50%, 33%) for a quick drop. Lower resolution is the single biggest speed-up on a weak GPU.
+"Game's own" puts the original size back. Choose Windowed / Fullscreen next to it if you want to force a
+mode. Your choice is saved (config section [Display]) and applied again next launch. Windowed is the safest
+on Proton; if a fullscreen change does not take, restart the game once.
+
+## Tips
+- Compare Off against Aggressive in the same race with the window open to see what you gain.
+- If the game looks too plain, use Balanced. If something looks broken (missing effect you want), add the
+  word to Advanced.ImageEffectKeep in the config.
+- Changing Graphics Quality in the game's own options menu is fine; the mod measures again and re-applies.
+- Aggressive turns off Unity's message logging to save CPU. If you need the game's messages in the
+  BepInEx log for debugging, use Balanced or set Custom.QuietLogs = false.
+- Vsync off can show screen tearing. Turn VSync back on in the game's options and set a cap in Custom
+  (TargetFps = 60 for example) if that bothers you.
+
+## Good to know
+- This cannot make an old GPU run what it cannot run, but it removes the biggest avoidable costs.
+- It never touches physics, items, AI or online play, so it is safe to use in multiplayer.
+- Results depend on your hardware; use the FPS / 1% low readout to judge it.

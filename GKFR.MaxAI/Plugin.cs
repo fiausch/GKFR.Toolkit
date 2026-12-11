@@ -77,6 +77,11 @@ namespace GKFR.MaxAI
             }
         }
 
+        void LateUpdate()
+        {
+            GKFR.Shared.CursorGuard.Set(this, showWindow);
+        }
+
         void OnGUI()
         {
             if (!showWindow) return;

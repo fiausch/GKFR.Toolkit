@@ -23,7 +23,7 @@ namespace GKFR.Noclip
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.noclip";
-        public const string PluginName = "Tera GKFR Noclip";
+        public const string PluginName = "Fiausch GKFR Noclip";
         public const string PluginVersion = "1.1.0";
 
         internal static Plugin Instance;
@@ -90,7 +90,7 @@ namespace GKFR.Noclip
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(Patches));
 
-            Logger.LogInfo("Tera GKFR Noclip loaded. Toggle " + toggleKey.Value + ", first-person " + firstPersonKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR Noclip loaded. Toggle " + toggleKey.Value + ", first-person " + firstPersonKey.Value + ".");
         }
 
         void Update()

@@ -60,12 +60,12 @@ namespace GKFR.ModLoader
             set { Label.text = value; }
         }
 
-        public bool Interactable
+        public bool InFiauschctable
         {
-            get { return Button.interactable; }
+            get { return Button.inFiauschctable; }
             set
             {
-                Button.interactable = value;
+                Button.inFiauschctable = value;
                 Label.alpha = value ? 1f : 0.4f;
             }
         }
@@ -252,7 +252,7 @@ namespace GKFR.ModLoader
 
             Button button = go.GetComponent<Button>();
             button.onClick.RemoveAllListeners();
-            button.interactable = true;
+            button.inFiauschctable = true;
             if (onClick != null)
             {
                 button.onClick.AddListener(() => onClick());
@@ -480,7 +480,7 @@ namespace GKFR.ModLoader
                 return "";
             }
 
-            // TextMeshPro treats '<' as a tag opener; keep file names and log text literal.
+            // TextMeshPro treats '<' as a tag opener; keep file names and log text liFiauschl.
             return "<noparse>" + text.Replace("</noparse>", "") + "</noparse>";
         }
     }

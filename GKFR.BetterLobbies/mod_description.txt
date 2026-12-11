@@ -1,0 +1,138 @@
+# GKFR Better Lobbies: how it works (for programmers)
+
+This text assumes you know C# but nothing about Garfield Kart: Furious Racing (GKFR), BepInEx, Harmony or
+Photon. Everything the code relies on is explained first, then the code.
+
+====================================================================================================
+PART 1 - BACKGROUND
+====================================================================================================
+
+## 1.1 The game and the tools
+GKFR is a Unity 2018.4 game (Mono). Its code is in Assembly-CSharp.dll. Mods are BepInEx 5 plugins:
+classes deriving from BaseUnityPlugin (a MonoBehaviour) that BepInEx loads from BepInEx/plugins. Harmony
+patches existing methods at run time: a Prefix runs before the original (return false = skip it), a
+Postfix runs after. Config.Bind creates entries in BepInEx/config/<guid>.cfg.
+
+## 1.2 How GKFR does multiplayer
+- Online play uses Photon PUN2 (a hosted relay service). Players meet in a "room".
+- The game wraps Photon in GkNetMgr (singleton, GkNetMgr.Instance) and PhotonPun2NetworkMgr (the class that
+  talks to Photon; it receives Photon callbacks such as OnJoinedRoom, OnLeftRoom, OnRoomPropertiesUpdate).
+- One player is the "master client" = the host (GkNetMgr.IsMasterClient). Only the master may change room
+  properties and the room's player limit.
+- A room has "custom properties": a key/value table stored on the Photon server and pushed to everyone when
+  it changes. The game uses it for the track list (key "t", an int[] of TrackId values).
+- Players have properties too; a player's vote is the player property "t" (an int, 255 = not voted).
+- GkNetMgr.MaxPlayers (default 8) is the limit the game itself enforces: when the host sees someone enter and
+  the room is full (OnPlayerEnteredRoom) it kicks them. The Photon room has its own MaxPlayers, set at creation.
+
+## 1.3 The multiplayer track vote
+After the kart/mode menus, MenuHDTrackSelection shows 4 track buttons plus a RANDOM button (5 buttons:
+TRACKONE .. TRACKFOUR, TRACKRANDOM). The flow:
+1. When the HOST opens the screen, SetShuffledTracksOnline() draws the tracks ONCE per room and stores them
+   with GkNetMgr.SetMenuTracks(TrackId[5], callback). Vanilla: 4 distinct random tracks (a shuffled list of the
+   16 TrackIds) and a 5th entry = a random track for the RANDOM button.
+2. Photon pushes room property "t" to everybody -> OnRoomPropertiesUpdate -> GkNetMgr.OnMenuTrackIdsReceived
+   -> event TRACKS_SELECTION_UPDATED -> every client runs SetButtonBackgroundOnline(), which paints the
+   thumbnails of those tracks on the buttons (ChampionShipDataList[cup].Sprites[track]).
+3. Pressing a button calls OnSubmitTrack(index) -> GkNetMgr.VoteForTrack(index) (player property "t").
+   RANDOM calls OnSubmitTrack(4).
+4. UpdateVotes() puts the vote counts on the buttons.
+5. When the race starts the host runs GkNetMgr.CountVotes: highest vote count wins (ties: coin flip); when
+   NOBODY voted, the LAST entry of the array is used. Then MenuTracks[winner] is the track.
+So: votes are plain indexes into the room's track array, entry 4 is RANDOM's pick, and the last entry is the
+"nobody voted" fallback. Better Lobbies keeps all three rules true.
+
+## 1.4 CC (engine class)
+In-game "50 / 100 / 150cc" change kart top speed. The separate GKFR.CC mod generalises this to any number
+(0-999). It exposes public properties on its plugin object: CubicCentimetres (int) and Enabled (bool).
+Better Lobbies reads/sets those through reflection, so GKFR.CC is optional.
+
+====================================================================================================
+PART 2 - FEATURES AND HOW EACH IS DONE
+====================================================================================================
+
+1. PLAYER LIMIT
+   - CreateRoomPatch: Prefix on PhotonPun2NetworkMgr.CreatePhotonRoom. The game builds RoomOptions with
+     MaxPlayers = GkNetMgr.Instance.MaxPlayers, so setting that field right before gives the new room your
+     limit.
+   - While hosting: LobbyRules.SetMaxPlayers sets GkNetMgr.MaxPlayers (the host-side kick rule) and the Photon
+     room's MaxPlayers property (the server-side limit, via reflection). It never goes below the current
+     player count, and never above 8 (the room screen has 8 slots: MultiplayerRoomPlayer[8]).
+   - LeftRoomPatch puts GkNetMgr.MaxPlayers back to 8 (the value the game sets when it connects).
+
+2. CC FOR THE WHOLE LOBBY
+   - The host writes room property "gkfr.cc" (int). Photon distributes it.
+   - RoomPropertiesPatch / JoinedRoomPatch (Postfix on OnRoomPropertiesUpdate / OnJoinedRoom) call
+     LobbyRules.SyncFromRoom(): if the property is > 0 the local GKFR.CC mod is forced to that value (the
+     player's own CC and enabled state are remembered first); if it is 0 or missing, the player's own
+     settings are restored. LeftRoomPatch restores them when leaving.
+   - Players without Better Lobbies ignore the property, which is why the guide says only players with the
+     mod are affected.
+
+3. BANNED TRACKS, NUMBER OF CHOICES, RE-ROLL  (TrackPlan.cs, TrackSelectionPatches.cs)
+   - DrawTracksPatch: Prefix on MenuHDTrackSelection.SetShuffledTracksOnline replaces the draw (single race
+     only; Grand Prix keeps vanilla). It still draws only once per room (vanilla returns early when
+     CurrentRoom.MenuTracks is set), then calls GkNetMgr.SetMenuTracks(TrackPlan.Build(), ...).
+   - TrackPlan.Build(): pool = all 16 tracks minus the banned ones (if everything is banned the bans are
+     ignored with a warning), Fisher-Yates shuffle, take N = Choices (clamped to the pool size).
+     The array layout keeps the vanilla rules:
+         N <= 4 : [t0 t1 t2 t3 R]  where missing choices repeat earlier tracks (t(i % N))
+         N 5-8  : [t0 t1 t2 t3 R t4 .. t(N-1) R]
+     R is a random track from the pool (what RANDOM leads to). Index 4 is always R so the vanilla RANDOM
+     button (submits 4) still works, and the last entry is R so "nobody voted" still means random.
+   - Players WITHOUT the mod: see the first 5 entries as normal buttons; duplicates are just two buttons
+     with the same track. Nothing breaks.
+   - ShowTracksPatch: Postfix on SetButtonBackgroundOnline (private, runs on every client when tracks arrive).
+     TrackUi.Refresh():
+       * hides vote buttons i < 4 that duplicate an earlier entry (so "2 choices" shows 2 buttons),
+       * creates up to 4 extra tiles for entries 5..N by cloning the 4th track button (Object.Instantiate
+         copies the button together with its HD_TrackSelection_Item, the component that holds the
+         thumbnail and the vote counter). Each clone votes with menu.OnSubmitTrack(index) and writes the
+         track name into the title text on selection,
+       * rewires the explicit navigation (the game's menus ignore the mouse; focus moves along explicit
+         left/right or up/down links) so focus skips hidden tiles and includes the extras.
+     Extra tiles are placed by a layout group when the parent has one; otherwise on a second row using the
+     distance between two neighbouring buttons. This is the least certain part (see limits).
+   - ShowVotesPatch: Postfix on UpdateVotes, because vanilla only counts votes for its own 5 buttons.
+   - LobbyRules.Reroll(): host only; needs MenuTracks != null (the screen was opened once). Draws again with
+     SetMenuTracks and resets the host's own vote to 255 (VoteForTrack(DEFAULT_TRACK_VOTE)). Other players'
+     votes cannot be reset by the host; they may need to vote again.
+
+====================================================================================================
+PART 3 - FILES
+====================================================================================================
+Plugin.cs                  BepInEx plugin, config, the IMGUI window (Insert key), Harmony on/off.
+LobbyRules.cs              live room rules: player limit, forced CC sync, re-roll; Photon callbacks.
+TrackPlan.cs               builds the track array; ban list; duplicate / extra-tile helpers.
+TrackSelectionPatches.cs   the Harmony patches and TrackUi (button hiding, extra tiles, navigation).
+PhotonBridge.cs            reflection access to Photon (CurrentRoom, MaxPlayers, SetCustomProperties) and to
+                           the GKFR.CC plugin. Reflection is used so the mod needs no Photon DLL reference.
+
+Patched game methods (all by name, so a game update that renames them is reported by Harmony at start-up):
+  MenuHDTrackSelection.SetShuffledTracksOnline, SetButtonBackgroundOnline, UpdateVotes
+  PhotonPun2NetworkMgr.CreatePhotonRoom, OnJoinedRoom, OnLeftRoom, OnRoomPropertiesUpdate
+
+====================================================================================================
+PART 4 - LIMITS AND HONEST NOTES
+====================================================================================================
+- Written against the decompiled Assembly-CSharp without running the game online. Test in a private lobby
+  and watch BepInEx/LogOutput.log; every failure path logs a warning instead of throwing.
+- More than 4 tracks needs extra UI. The tile placement is a best guess (layout group, else second row), so
+  it may need adjusting once seen in game. Up to 4 choices uses only existing buttons.
+- Player limit tops out at 8 (game design: 8 kart slots).
+- The list screen shows "n/8" using each viewer's local GkNetMgr.MaxPlayers, so a smaller lobby still shows
+  /8 there; Photon itself refuses joins when the room is full.
+- Votes are indexes: after a re-roll, existing votes now point at different tracks.
+- The forced CC changes physics on each player's own machine (GKFR.CC edits the kart physics); it is
+  agreed through the room property, not verified by the server.
+
+====================================================================================================
+PART 5 - CONFIGURATION
+====================================================================================================
+BepInEx/config/gkfr.betterlobbies.cfg
+  General.Enabled   true
+  Input.WindowKey   Insert
+  Lobby.MaxPlayers  8     (2-8)
+  Lobby.ForcedCc    0     (0 = off, otherwise 1-999)
+  Tracks.Choices    4     (1-8)
+  Tracks.Banned     ""    (comma separated TrackIds, for example E1C1,E3C4)

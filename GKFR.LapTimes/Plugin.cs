@@ -9,7 +9,7 @@ namespace GKFR.LapTimes
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.laptimes";
-        public const string PluginName = "Tera GKFR Lap Times";
+        public const string PluginName = "Fiausch GKFR Lap Times";
         public const string PluginVersion = "2.1.0";
 
         ConfigEntry<bool> enabledEntry;
@@ -30,7 +30,7 @@ namespace GKFR.LapTimes
         {
             enabledEntry = Config.Bind("General", "Enabled", true, "Master switch for the overlay. F3 toggles it.");
             overlayKey = Config.Bind("General", "OverlayKey", KeyCode.F3, "Show or hide the overlay during a race.");
-            Logger.LogInfo("Tera GKFR Lap Times loaded. F3 toggles the overlay. Shows placement, speed, lap times, and gap behind 1st.");
+            Logger.LogInfo("Fiausch GKFR Lap Times loaded. F3 toggles the overlay. Shows placement, speed, lap times, and gap behind 1st.");
         }
 
         void Update()

@@ -14,7 +14,7 @@ namespace GKFR.CheckpointTeleporter
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.checkpointteleporter";
-        public const string PluginName = "Tera GKFR Checkpoint Teleporter";
+        public const string PluginName = "Fiausch GKFR Checkpoint Teleporter";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -43,7 +43,7 @@ namespace GKFR.CheckpointTeleporter
             toLastKey = Config.Bind("Teleport", "ToLastKey", KeyCode.F1, "Key to teleport to last checkpoint");
             toNextKey = Config.Bind("Teleport", "ToNextKey", KeyCode.F1, "Key to teleport to next checkpoint");
 
-            Logger.LogInfo("Tera GKFR Checkpoint Teleporter loaded. Use F7/F8/F9 for teleportation.");
+            Logger.LogInfo("Fiausch GKFR Checkpoint Teleporter loaded. Use F7/F8/F9 for teleportation.");
         }
 
         void Update()

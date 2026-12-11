@@ -11,7 +11,7 @@ namespace GKFR.CC
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.cc";
-        public const string PluginName = "Tera GKFR CC Class";
+        public const string PluginName = "Fiausch GKFR CC Class";
         public const string PluginVersion = "1.1.0";
 
         internal static Plugin Instance;
@@ -87,7 +87,7 @@ namespace GKFR.CC
             toggleKey = Config.Bind("General", "ToggleKey", KeyCode.F2, "Toggle CC settings window.");
             ccText = ccEntry.Value.ToString();
             ApplyPatches();
-            Logger.LogInfo("Tera GKFR CC Class loaded. Enabled: " + Enabled + ", CC: " + CubicCentimetres);
+            Logger.LogInfo("Fiausch GKFR CC Class loaded. Enabled: " + Enabled + ", CC: " + CubicCentimetres);
         }
 
         void Update()
@@ -98,6 +98,11 @@ namespace GKFR.CC
             }
         }
 
+        void LateUpdate()
+        {
+            GKFR.Shared.CursorGuard.Set(this, showWindow);
+        }
+
         void OnGUI()
         {
             if (!showWindow)
@@ -105,7 +110,7 @@ namespace GKFR.CC
                 return;
             }
 
-            windowRect = GUI.Window(0x43434343, windowRect, DrawSettings, "Tera CC Settings  F2 close");
+            windowRect = GUI.Window(0x43434343, windowRect, DrawSettings, "Fiausch CC Settings  F2 close");
         }
 
         void DrawSettings(int id)

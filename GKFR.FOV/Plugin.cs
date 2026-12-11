@@ -12,7 +12,7 @@ namespace GKFR.FOV
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.fov";
-        public const string PluginName = "Tera GKFR FOV";
+        public const string PluginName = "Fiausch GKFR FOV";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -45,7 +45,7 @@ namespace GKFR.FOV
             fovMultiplier = Config.Bind("General", "FovMultiplier", 1.5f, "FOV multiplier (default: 1.5)");
             farClipMultiplier = Config.Bind("General", "FarClipMultiplier", 3.0f, "Far clip multiplier (default: 3.0)");
 
-            Logger.LogInfo("Tera GKFR FOV loaded. Toggle with " + toggleKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR FOV loaded. Toggle with " + toggleKey.Value + ".");
         }
 
         void Update()

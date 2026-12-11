@@ -10,7 +10,7 @@ namespace GKFR.Godmode
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.godmode";
-        public const string PluginName = "Tera GKFR Godmode";
+        public const string PluginName = "Fiausch GKFR Godmode";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -47,7 +47,7 @@ namespace GKFR.Godmode
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(GodmodePatches));
             
-            Logger.LogInfo("Tera GKFR Godmode loaded. Toggle with " + toggleKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR Godmode loaded. Toggle with " + toggleKey.Value + ".");
         }
 
         void Update()

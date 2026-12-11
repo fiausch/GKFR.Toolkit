@@ -1,4 +1,8 @@
 <Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Shared\CursorGuard.cs" Link="Shared\CursorGuard.cs" />
+  </ItemGroup>
+
   <Target Name="CopyPluginsToDist" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <MakeDir Directories="$(MSBuildThisFileDirectory)dist" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildThisFileDirectory)dist" SkipUnchangedFiles="true" />

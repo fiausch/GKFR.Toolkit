@@ -28,7 +28,7 @@ namespace GKFR.Wireframe
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.wireframe";
-        public const string PluginName = "Tera GKFR Wireframe";
+        public const string PluginName = "Fiausch GKFR Wireframe";
         public const string PluginVersion = "1.3.0";
 
         internal static Plugin Instance;
@@ -113,7 +113,7 @@ namespace GKFR.Wireframe
 
             Camera.onPostRender += OnPostRender;
 
-            Logger.LogInfo("Tera GKFR Wireframe loaded. Toggle " + toggleKey.Value + ", cycle mode " + modeKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR Wireframe loaded. Toggle " + toggleKey.Value + ", cycle mode " + modeKey.Value + ".");
         }
 
         void ApplyMaterialSettings()

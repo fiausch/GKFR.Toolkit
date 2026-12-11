@@ -21,7 +21,7 @@ namespace GKFR.TelemetryHUD
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.telemetryhud";
-        public const string PluginName = "Tera GKFR Telemetry HUD";
+        public const string PluginName = "Fiausch GKFR Telemetry HUD";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -71,7 +71,7 @@ namespace GKFR.TelemetryHUD
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(TelemetryHUDPatches));
 
-            Logger.LogInfo("Tera GKFR Telemetry HUD loaded. Press " + toggleKey.Value + " to toggle.");
+            Logger.LogInfo("Fiausch GKFR Telemetry HUD loaded. Press " + toggleKey.Value + " to toggle.");
         }
 
         void Update()

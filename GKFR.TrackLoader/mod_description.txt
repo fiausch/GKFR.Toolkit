@@ -1,153 +1,161 @@
-# GKFR Track Loader Mod
+# GKFR Track Loader: how it works (for programmers)
 
-## How to Use
+This text assumes you know C# but nothing about Garfield Kart: Furious Racing (GKFR), BepInEx, Harmony or
+Unity AssetBundles. Everything the code relies on is explained first, then the code itself.
 
-### Installation
-1. Copy `GKFR.TrackLoader.dll` to your `BepInEx/plugins` folder
-2. Launch the game
-3. Create a `./CustomTracks` folder next to the game executable
-4. Place your custom Unity scene files (.unity) in this folder
+====================================================================================================
+PART 1 - BACKGROUND
+====================================================================================================
 
-### Supported Files
-- **Unity Scenes** - .unity files for custom tracks
-- Track names are auto-detected from file names
+## 1.1 What kind of game is GKFR?
+GKFR is a Unity game (Unity 2018.4, the Mono scripting backend, .NET 4.x profile). All of the game's own
+C# code lives in one assembly, Assembly-CSharp.dll. Unity has no native "mod support", so mods here are
+BepInEx plugins.
 
-### Auto-Detection
-The mod auto-detects track mappings from file names:
-- **Pattern**: `E1C1`, `E4C3` (EpisodexCircuit format)
-- **Names**: Any file name that matches original track names
+## 1.2 BepInEx and Harmony in one minute
+- BepInEx 5 is a plugin framework. On start-up it loads every DLL in BepInEx/plugins and looks for classes
+  with the [BepInPlugin(guid, name, version)] attribute that derive from BaseUnityPlugin. A plugin is
+  therefore an ordinary Unity MonoBehaviour: Awake(), Update(), OnGUI() all work.
+- Harmony (HarmonyLib) rewrites methods of already-compiled code at run time. You write a "patch" method:
+    Prefix   runs BEFORE the original and may skip it (return false) or replace its return value (ref __result)
+    Postfix  runs AFTER the original
+  Harmony finds the original by type + method name, so private methods can be patched too.
+- Config.Bind(section, key, default, description) creates an entry in BepInEx/config/<guid>.cfg.
 
-### Manual Mapping
-Add mappings via code or configuration file:
-```csharp
-// Example (in code)
-TrackLoader.AddTrackMapping("OriginalTrack", "./CustomTracks/MyTrack.unity");
-```
+## 1.3 How GKFR organises tracks
+- There are 16 tracks. Each has an id of the form E<cup>C<circuit>: E1C1 ... E4C4. The enum TrackId lists
+  them (E1C1 = 0 ... E4C4 = 15).
+- A "cup" (championship) is a ChampionShipData component: Tracks[4] holds the 4 track ids as strings,
+  TracksNameId[4] the localisation keys of their names, Sprites[4] the thumbnails shown on the menu buttons,
+  TracksName[4] the localised names. PlayerGameEntities.ChampionShipDataList is the list of the 4 cups.
+- A track is not one Unity scene but FOUR, loaded additively on top of each other:
+      E2C3_RENDERER   lights, post processing, cameras
+      E2C3_GRAPH      the AI path graph
+      E2C3_LD         "level design": item boxes, start grid, checkpoints
+      E2C3            the visible geometry
+  (LevelsConfig.LEVEL lists them as E2C3, E2C3_GRAPH, E2C3_LD, E2C3_RENDERER.)
 
-### Configuration
-Edit `BepInEx/config/com.gkfr.trackloader.cfg`:
-- `General.Enabled` - Master switch (default: false)
-- `General.CustomTracksPath` - Path to custom tracks (default: ./CustomTracks)
-- `General.AutoLoadMappings` - Auto-detect mappings (default: true)
+## 1.4 How GKFR loads a track
+When you start a race the game shows a loading screen (the LoadingManager component) which runs the
+coroutine LoadScenes(). For a track it ends with:
 
-## Code Explanation
+    yield return SafeAddSceneAsync(level + "_RENDERER", setActive: true);
+    yield return SafeAddSceneAsync(level + "_GRAPH");
+    yield return SafeAddSceneAsync(level + "_LD");
+    yield return SafeAddSceneAsync(level);
 
-### How It Works
+and SafeAddSceneAsync(string sceneName, bool setActive) asks LevelsConfig for the scene and loads it with
+SceneManager.LoadSceneAsync(name, Additive). "Active" matters in Unity: new objects and lighting settings
+belong to the active scene; the game makes the renderer scene the active one.
 
-The Track Loader mod patches Unity's scene loading to substitute custom track scenes.
+Everything else in a race (karts, items, laps, checkpoints, AI) is generic code that works on whatever
+those four scenes contain. That is why replacing the four scenes is enough to replace a track.
 
-### Patches Applied
+## 1.5 Unity AssetBundles and scene bundles
+An AssetBundle is a file containing assets that Unity can load at run time. A "streamed scene bundle" is a
+special AssetBundle that contains scenes: AssetBundle.LoadFromFile(path) opens it, GetAllScenePaths()
+lists the scenes inside (paths like "Assets/Tracks/E2C3.unity") and SceneManager.LoadSceneAsync(thatPath)
+loads one. Requirements:
+- The bundle must be built with the SAME Unity version as the game (2018.4.x).
+- Scripts on the objects (RcRace, checkpoints, item boxes...) are references into Assembly-CSharp. The Unity
+  project that builds the bundle must therefore contain the game's scripts (or an assembly with identical
+  class names, namespaces and script GUIDs) so the references resolve when the game loads the bundle.
 
-1. **SceneManager.LoadScene(string)** - Synchronous scene loading
-2. **SceneManager.LoadSceneAsync(string)** - Async scene loading with loading screens
+====================================================================================================
+PART 2 - WHAT THE MOD DOES
+====================================================================================================
 
-### Key Methods
+1. Scans BepInEx/CustomTracks (configurable) for *.gktrack files (scene bundles).
+2. Reads each pack's optional manifest (<name>.txt) and thumbnail (<name>.png).
+3. Decides which game track each pack replaces ("slot", for example E2C3).
+4. Patches LoadingManager.SafeAddSceneAsync: if the requested scene belongs to a replaced track, it returns
+   a coroutine that loads the matching scene from the pack's bundle instead of the original.
+5. Patches ChampionShipData.Localize so the menu shows the pack's name and thumbnail.
+6. Patches GkLeaderboardManager.AddScore so no time set on a custom track is uploaded.
+7. Provides a small IMGUI window (Home key) to turn packs on/off and rescan.
 
-**TryGetCustomScene**
+====================================================================================================
+PART 3 - THE CODE, FILE: Plugin.cs
+====================================================================================================
 
-```csharp
-public static bool TryGetCustomScene(string originalSceneName, out string customScenePath)
-{
-    customScenePath = null;
-    
-    var instance = GetPluginInstance();
-    if (instance == null || !instance.Enabled) {
-        return false;
-    }
-    
-    if (trackMappings.TryGetValue(originalSceneName, out string mappedPath)) {
-        customScenePath = mappedPath;
-        return true;
-    }
-    
-    return false;
-}
-```
+## 3.1 class Plugin (BaseUnityPlugin)
+- Awake(): binds the config (Enabled, TracksFolder, DisabledPacks, WindowKey), creates the folder, and calls
+  ApplyPatches().
+- Enabled (property): switching it applies or removes the Harmony patches, so the mod can be turned off at
+  run time (for example by the GKFR.ModLoader window) and the game goes back to vanilla.
+- ApplyPatches(): creates a Harmony instance with the plugin guid and patches three methods
+  (SafeAddSceneAsync, AddScore, Localize). harmony.UnpatchSelf() removes everything again.
+- ScanPacks(): restores the original thumbnails, closes old bundles, then opens every *.gktrack under the
+  folder (sorted by name so the result is deterministic) and builds the slot table.
+- RebuildSlots(): bySlot maps "E2C3" -> pack. Broken, disabled and slot-less packs are skipped; when two packs
+  want the same slot the first one wins and the other is flagged Overridden.
+- PackForSlot(slot): the lookup used by the patches. Returns null when the mod is disabled.
+- ApplyCup(cup): for each of the cup's 4 tracks with an active pack it writes the pack's name into
+  cup.TracksName[i] and its picture into cup.Sprites[i]. The original sprite array is copied the first time
+  (originalSprites) so RestoreSprites() can undo it.
+- Update()/OnGUI()/DrawWindow(): the window. Remember that IMGUI (OnGUI) is Unity's immediate mode GUI: the
+  function runs every frame and the code both draws and reads clicks in the same call.
+- The cursor is made visible while the window is open, because GKFR hides it.
 
-**LoadTrackMappings**
+## 3.2 class TrackPack (one .gktrack)
+- Open(): ReadManifest(), AssetBundle.LoadFromFile(), checks isStreamedSceneAssetBundle, lists the scenes,
+  works out the slot, loads the thumbnail. Any failure sets Broken (shown in red in the window) instead of
+  throwing, so one bad file cannot stop the others.
+- Slot detection order: manifest "replaces" line first; otherwise the main scene whose name is a TrackId.
+- RoleOf(sceneName): "_RENDERER", "_GRAPH", "_LD" or null (= the main scene). The game's request
+  "E2C3_GRAPH" and the pack's scene "E2C3_GRAPH" (or any "<anything>_GRAPH") are matched by this suffix, so
+  scene names inside the bundle do not have to equal the originals.
+- FindScene(role): returns the path of the matching scene inside the bundle.
+- LoadScene(role, setActive): a coroutine (IEnumerator). It loads the scene additively by PATH - loading by
+  name would pick the game's own scene with the same name from the build settings. When setActive is set it
+  calls SceneManager.SetActiveScene, exactly like the game does for the renderer scene.
+- Close(): bundle.Unload(false). "false" keeps already-loaded objects alive.
 
-```csharp
-void LoadTrackMappings()
-{
-    string path = customTracksPath.Value;
-    
-    if (!Directory.Exists(path)) {
-        Logger.LogWarning("Custom tracks directory does not exist: " + path);
-        return;
-    }
-    
-    string[] unityFiles = Directory.GetFiles(path, "*.unity", SearchOption.AllDirectories);
-    
-    foreach (var file in unityFiles) {
-        string relativePath = file.Substring(path.Length).TrimStart(Path.DirectorySeparatorChar);
-        string sceneName = Path.GetFileNameWithoutExtension(file);
-        
-        // Auto-detect pattern: E1C1, E4C3
-        if (sceneName.Length == 4 && char.IsUpper(sceneName[0]) && 
-            char.IsDigit(sceneName[1]) && sceneName[2] == 'C') {
-            trackMappings[sceneName] = file;
-            Logger.LogInfo("Mapped track: " + sceneName + " -> " + relativePath);
-        } else {
-            // Direct name matching
-            trackMappings[sceneName] = file;
-            Logger.LogInfo("Added track mapping: " + sceneName + " -> " + relativePath);
-        }
-    }
-}
-```
+## 3.3 class TrackPatches
+- SafeAddScenePrefix(string sceneName, bool setActive, ref IEnumerator __result)
+  SafeAddSceneAsync is a C# iFiauschtor (it contains "yield"). Calling an iFiauschtor method does not run its body;
+  it only creates the enumerator object. So a Harmony prefix can legally set __result to a different
+  enumerator and return false: the game then runs our coroutine as if it had come from the original. For
+  scenes that do not belong to a replaced track the prefix returns true and the game proceeds normally.
+- AddScorePrefix(int grandPrixId, int trackId): maps the (cup, track) numbers of the leaderboard call back to
+  a slot string through PlayerGameEntities and returns false (skip the upload) for replaced tracks.
+- LocalizePostfix(ChampionShipData): calls ApplyCup after the game fills in the localised names.
 
-**Patch Scene Loading**
+====================================================================================================
+PART 4 - BUILDING A TRACK PACK
+====================================================================================================
+(Advanced. This part describes the format the mod expects; building real tracks is level-design work.)
 
-```csharp
-public static bool LoadScenePrefix(string sceneName)
-{
-    if (TryGetCustomScene(sceneName, out string customPath)) {
-        try {
-            Plugin.PublicLogger.LogInfo("Loading custom track: " + sceneName + " from " + customPath);
-            
-            // NOTE: Loading Unity scenes at runtime requires AssetBundles
-            // This is a simplified placeholder - actual implementation needs:
-            // 1. AssetBundle.LoadFromFile
-            // 2. SceneManager.LoadSceneAsync with loaded scene
-            // 3. Handle dependencies
-            
-            Plugin.PublicLogger.LogWarning("Custom track loading requires Unity AssetBundles. Using original track for now.");
-            return true;  // Continue with original method
-        } catch (Exception ex) {
-            Plugin.PublicLogger.LogWarning("Failed to load custom scene: " + ex.Message);
-        }
-    }
-    
-    return true;  // Continue with original method
-}
-```
+1. Create a Unity 2018.4.x project and make the game's scripts available to it (for example by extracting
+   the game's assets with a tool like AssetRipper, or by importing the game's Assembly-CSharp so the script
+   references resolve).
+2. Build the four scenes of the track. Name them  <ID>_RENDERER, <ID>_GRAPH, <ID>_LD and <ID>
+   (for example E2C3_RENDERER ...). Use the original scenes of the track you replace as a starting point,
+   so the same kinds of objects (start grid, checkpoints, AI graph, item boxes) exist.
+3. Assign all four scenes to one AssetBundle (Inspector -> AssetBundle name) and build it with
+   BuildPipeline.BuildAssetBundles using the same Unity version and a matching build target (Windows,
+   standalone 64 bit - GKFR on Linux/Proton is the Windows build).
+4. Rename the result to <name>.gktrack and add <name>.txt / <name>.png if you like.
 
-### Current Limitations
+## Known limits
+- Needs identical script classes: a bundle built against the wrong scripts loads with missing components.
+- Online play has no check that everyone owns the pack. Players without it load the original track.
+- Personal best times and ghosts are stored by track id, so a replaced track shares the saved times of the
+  original (online leaderboard upload is blocked, local saves are not).
+- A pack replaces a track; it does not add a 17th one (the track list is fixed by the TrackId enum and the
+  cup data, which would need much deeper changes).
+- Written without being able to run the game here. The patched methods and field names come from the
+  decompiled Assembly-CSharp; check BepInEx/LogOutput.log for "Loading E2C3 from the pack ..." lines when
+  testing. If SafeAddSceneAsync is renamed by a game update the log says so at start-up.
 
-**Important**: Loading Unity scenes at runtime is complex:
-- Requires Unity AssetBundles for proper scene loading
-- Full implementation needs AssetBundle packaging
-- Current version shows placeholder and falls back to original
-
-### Future Implementation
-
-To fully implement track loading, you would need:
-1. Package custom scenes into AssetBundles
-2. Use `AssetBundle.LoadFromFile` to load AssetBundles
-3. Use `SceneManager.LoadSceneAsync` with loaded scene
-4. Handle scene dependencies and references
-
-### Why Patch Scene Loading?
-
-Patching allows:
-- No source code changes to game
-- Dynamic track switching
-- Multiple custom tracks supported
-- Fallback to original if custom not found
-
-## Technical Details
-
-- **Assembly**: Unity core (SceneManager)
-- **Patch Strategy**: Harmony Prefix on scene loading methods
-- **Collision Handling**: None - just scene substitution
-- **Performance**: O(1) dictionary lookup
+====================================================================================================
+PART 5 - CONFIGURATION AND FILES
+====================================================================================================
+BepInEx/config/gkfr.trackloader.cfg
+  General.Enabled        true
+  General.TracksFolder   CustomTracks (relative paths start at the BepInEx folder)
+  General.DisabledPacks  comma separated pack names (written by the window)
+  Input.WindowKey        Home
+BepInEx/CustomTracks/<name>.gktrack   scene bundle
+BepInEx/CustomTracks/<name>.txt       optional: replaces = E2C3 / name = ... / author = ...
+BepInEx/CustomTracks/<name>.png       optional: menu thumbnail

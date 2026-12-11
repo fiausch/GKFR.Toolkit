@@ -13,8 +13,14 @@ It reuses the game's fonts and button art and is fully controller/keyboard navig
 
 ## Compatibility
 IGkfrMod, IGkfrModSettings, GkfrModRegistry and Plugin.FormatRaceMs / FormatSignedMs are unchanged, so
-mods that reference GKFR.ModLoader keep working. The old IMGUI window and F1 hotkey are gone; the
+mods that reference GKFR.ModLoader keep working. The F1 IMGUI window is back (QuickWindow.cs) but trimmed to enable / disable / load / unload; the
 DrawExtraGui hook of IGkfrModSettings is no longer drawn anywhere.
+
+## Source files
+Plugin.cs (config, F1 key), QuickWindow.cs (F1 window), ModLoaderScreen.cs + UiKit.cs (the in-menu screen),
+MenuIntegration.cs (Harmony patches that add the button), ModCatalog.cs (scans plugins, reads metadata with
+Mono.Cecil), PluginOps.cs (enable / load / unload / reload), LogBuffer.cs, Dumper.cs, NativeWindow.cs (Win32 file
+dialog and drag and drop), LinuxHost.cs (desktop file dialog / file manager when running under Wine/Proton).
 
 ## Installation
 Copy GKFR.ModLoader.dll to BepInEx/plugins.

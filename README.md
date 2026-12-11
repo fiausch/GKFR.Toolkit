@@ -7,9 +7,8 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
 ### Core Functionality Mods
 
 1. **ModLoader Mod** (Optional)
-   - Optional in-game plugin manager window
-   - F1 toggles mod loader window
-   - View and toggle all installed plugins
+   - MOD LOADER button in the main menu (full manager: logs, dumps, search, load/unload)
+   - F1 opens a small window to enable / disable / load / unload mods
 
 2. **NoAI Mod**
    - Stops CPU karts from spawning in single-player and multiplayer
@@ -56,8 +55,21 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
    - Configure in BepInEx/config/
 
 10. **Track Loader Mod**
-    - Load custom tracks
-    - Configure track paths in config file
+    - Replaces a track with a custom one from a .gktrack AssetBundle in BepInEx/CustomTracks
+    - Home opens the pack list
+
+11. **Better Lobbies Mod**
+    - Host tools for multiplayer lobbies: player limit, CC, banned tracks, number of tracks, re-roll
+    - Insert opens the lobby tools
+
+12. **Crossplay Mod**
+    - Turns on the game's own (hidden) cross-platform setting so lobbies from other platforms show up
+    - No keys, works automatically
+
+13. **Optimizer Mod**
+    - Performance presets (Off / Balanced / Aggressive / Potato / Custom): shadows, lights, particles, effects, frame cap, GC
+    - End opens a window with FPS, 1% low and the preset buttons
+    - Only lowers quality and puts everything back when disabled
 
 11. **Single Player Multiplayer Mod**
     - Allows single-player races in multiplayer mode
@@ -110,9 +122,9 @@ The GKFR Toolkit is a collection of BepInEx mods for Garfield Kart: Furious Raci
     - Displays race standings on the right side of screen
 
 21. **Lobby Scanner Mod**
-    - Scans servers for available lobbies
-    - F9 toggle scanner, F10 manual scan
-    - Auto-join available lobbies (configurable)
+    - On the multiplayer join screen, hops through the Europe, America and Asia servers looking for an open lobby and joins the first one it finds
+    - F9 starts / stops the scan, F10 toggles auto-join (keys configurable)
+    - Pair with the Crossplay mod to also see lobbies from other platforms
 
 22. **Camera Modes Mod**
     - Switch between different camera modes

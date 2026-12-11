@@ -1,306 +1,728 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using BepInEx;
 using BepInEx.Configuration;
-using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
-using Object = UnityEngine.Object;
-using SceneManager = UnityEngine.SceneManagement.SceneManager;
+using UnityEngine.SceneManagement;
 
 namespace GKFR.TrackLoader
 {
-    // This attribute tells BepInEx that this is a plugin
-    // PluginGuid is a unique identifier for this plugin
-    // PluginName is the display name shown in BepInEx logs
-    // PluginVersion is the version number for tracking updates
+    /// <summary>
+    /// Replaces one of the game's 16 tracks with a track from an AssetBundle ("track pack").
+    ///
+    /// How the game loads a track (see LoadingManager): it takes the track id from the cup data (for example "E2C3")
+    /// and loads four additive scenes in a fixed order: E2C3_RENDERER, E2C3_GRAPH, E2C3_LD and finally E2C3.
+    /// Each one goes through LoadingManager.SafeAddSceneAsync. This mod patches that method: when the requested
+    /// scene belongs to a track that has an active pack, the scene is loaded from the pack's AssetBundle instead.
+    /// Everything else (physics, karts, items, laps, UI) is the game's own code running on the custom scenes.
+    /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
-        // Constants are values that never change during program execution
-        // const means the value is fixed at compile time
         public const string PluginGuid = "gkfr.trackloader";
-        public const string PluginName = "Tera GKFR Track Loader";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginName = "Fiausch GKFR Track Loader";
+        public const string PluginVersion = "2.0.0";
 
-        // ConfigEntry<T> is a BepInEx type for storing configuration values
-        // T is a generic type that can be bool, int, string, etc.
-        ConfigEntry<bool> enabledEntry;          // Whether the mod is enabled
-        ConfigEntry<string> customTracksPath;    // Path to custom tracks folder
-        ConfigEntry<bool> autoLoadMappings;      // Whether to auto-detect track mappings
+        internal static Plugin Instance;
+        internal static BepInEx.Logging.ManualLogSource Log;
 
-        // Harmony is the library we use to patch game code at runtime
-        // It allows us to intercept and modify game functions
+        ConfigEntry<bool> enabledEntry;
+        ConfigEntry<string> folderEntry;
+        ConfigEntry<string> disabledEntry;
+        ConfigEntry<KeyCode> windowKey;
         Harmony harmony;
 
-        // Dictionary stores key-value pairs, like a real dictionary
-        // Here we map original track names to custom file paths
-        static readonly Dictionary<string, string> trackMappings = new Dictionary<string, string>();
+        readonly List<TrackPack> packs = new List<TrackPack>();
+        readonly Dictionary<string, TrackPack> bySlot = new Dictionary<string, TrackPack>(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> disabledPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Static instance allows other parts of the code to access this plugin
-        // static means it belongs to the class, not to instances
-        public static Plugin staticInstance;
+        // Original thumbnails, so disabling the mod puts the game's own pictures back.
+        readonly Dictionary<ChampionShipData, Sprite[]> originalSprites = new Dictionary<ChampionShipData, Sprite[]>();
 
-        // Public logger allows patches to write log messages
-        // ManualLogSource is BepInEx's logging system
-        public static ManualLogSource PublicLogger;
+        Rect windowRect = new Rect(60f, 90f, 640f, 460f);
+        Vector2 scroll;
+        bool showWindow;
+        bool cursorWasVisible;
+        CursorLockMode previousLock;
+        string status = "";
 
-        // Properties are like methods that look like variables
-        // get allows reading the value, set allows writing it
         public string Id => PluginGuid;
         public string DisplayName => "Track Loader";
-        public string Description => "Load custom track scenes. Requires Unity scene files matching game structure.";
+        public string Description => "Replaces a track with a custom one from a .gktrack AssetBundle in BepInEx/CustomTracks.";
 
-        // This property controls whether the mod is enabled
         public bool Enabled
         {
-            get => enabledEntry.Value; // Return the config value
+            get => enabledEntry.Value;
             set
             {
-                // Only proceed if the value is actually changing
                 if (enabledEntry.Value == value)
                 {
                     return;
                 }
 
-                // Update the config value
                 enabledEntry.Value = value;
-                // Apply or remove patches based on the new state
                 ApplyPatches();
             }
         }
 
-        // Awake is called by Unity when the plugin loads
-        // This is our initialization function
-        void Awake()
+        public string TracksFolder
         {
-            // Config.Bind creates configuration entries
-            // Parameters: (section, key, default value, description)
-            enabledEntry = Config.Bind("General", "Enabled", false, "Enable custom track loading.");
-            customTracksPath = Config.Bind("General", "CustomTracksPath", "./CustomTracks", "Path to folder containing custom track scenes.");
-            autoLoadMappings = Config.Bind("General", "AutoLoadMappings", true, "Automatically detect track mappings from file names.");
-
-            // Set up static references for patch access
-            staticInstance = this;
-            PublicLogger = Logger;
-
-            // Auto-load track mappings if enabled
-            if (autoLoadMappings.Value)
+            get
             {
-                LoadTrackMappings();
+                string folder = folderEntry.Value;
+                if (string.IsNullOrEmpty(folder))
+                {
+                    folder = "CustomTracks";
+                }
+
+                return Path.IsPathRooted(folder) ? folder : Path.Combine(Paths.BepInExRootPath, folder);
             }
-
-            // Apply Harmony patches
-            ApplyPatches();
-
-            // Log successful loading
-            Logger.LogInfo("Tera GKFR Track Loader loaded. Custom tracks path: " + customTracksPath.Value);
-            Logger.LogInfo("Found " + trackMappings.Count + " track mappings.");
         }
 
-        // This function applies or removes Harmony patches
+        void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            enabledEntry = Config.Bind("General", "Enabled", true, "Load custom tracks.");
+            folderEntry = Config.Bind("General", "TracksFolder", "CustomTracks",
+                "Folder with .gktrack files. A relative path is relative to the BepInEx folder.");
+            disabledEntry = Config.Bind("General", "DisabledPacks", "",
+                "Names of track packs switched off in the window (comma separated). Managed by the window.");
+            windowKey = Config.Bind("Input", "WindowKey", KeyCode.Home, "Opens the track pack window.");
+
+            foreach (string name in disabledEntry.Value.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                disabledPacks.Add(name.Trim());
+            }
+
+            Directory.CreateDirectory(TracksFolder);
+            ApplyPatches();
+            Logger.LogInfo(PluginName + " " + PluginVersion + " loaded. Put .gktrack files in " + TracksFolder + ". " + windowKey.Value + " opens the pack list.");
+        }
+
+        void OnDestroy()
+        {
+            RestoreSprites();
+            UnloadPacks();
+            if (showWindow)
+            {
+                SetWindow(false);
+            }
+        }
+
+        // ------------------------------------------------------------------ patches
+
         void ApplyPatches()
         {
             if (Enabled)
             {
-                // If enabling and no harmony instance exists, create one
                 if (harmony == null)
                 {
                     harmony = new Harmony(PluginGuid);
+                    var loading = AccessTools.Method(typeof(LoadingManager), "SafeAddSceneAsync");
+                    if (loading != null)
+                    {
+                        harmony.Patch(loading, prefix: new HarmonyMethod(typeof(TrackPatches), nameof(TrackPatches.SafeAddScenePrefix)));
+                    }
+                    else
+                    {
+                        Logger.LogError("LoadingManager.SafeAddSceneAsync was not found: custom tracks cannot be loaded (game update?).");
+                    }
 
-                    // Try to patch scene loading methods
-                    TryPatchSceneLoad();
+                    // Times set on a custom track must never reach the real online leaderboards of the original track.
+                    var addScore = AccessTools.Method(typeof(GkLeaderboardManager), nameof(GkLeaderboardManager.AddScore));
+                    if (addScore != null)
+                    {
+                        harmony.Patch(addScore, prefix: new HarmonyMethod(typeof(TrackPatches), nameof(TrackPatches.AddScorePrefix)));
+                    }
 
-                    Logger.LogInfo("Track loader patches applied.");
+                    var localize = AccessTools.Method(typeof(ChampionShipData), nameof(ChampionShipData.Localize));
+                    if (localize != null)
+                    {
+                        harmony.Patch(localize, postfix: new HarmonyMethod(typeof(TrackPatches), nameof(TrackPatches.LocalizePostfix)));
+                    }
                 }
+
+                ScanPacks();
             }
             else if (harmony != null)
             {
-                // If disabling, remove all patches
                 harmony.UnpatchSelf();
                 harmony = null;
-                trackMappings.Clear();
-                Logger.LogInfo("Track loader patches removed.");
+                RestoreSprites();
+                UnloadPacks();
             }
         }
 
-        // Try to patch Unity's scene loading methods
-        void TryPatchSceneLoad()
+        // ------------------------------------------------------------------ packs
+
+        public void ScanPacks()
+        {
+            RestoreSprites();
+            UnloadPacks();
+
+            string folder = TracksFolder;
+            if (!Directory.Exists(folder))
+            {
+                status = "Folder not found: " + folder;
+                return;
+            }
+
+            string[] files = Directory.GetFiles(folder, "*.gktrack", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files)
+            {
+                var pack = new TrackPack(file);
+                pack.Open(Logger);
+                pack.Disabled = disabledPacks.Contains(pack.Name);
+                packs.Add(pack);
+            }
+
+            RebuildSlots();
+            status = packs.Count + " pack(s) found in " + folder;
+            Logger.LogInfo(status);
+            RefreshThumbnailsOfLoadedCups();
+        }
+
+        void RebuildSlots()
+        {
+            bySlot.Clear();
+            foreach (TrackPack pack in packs)
+            {
+                pack.Overridden = false;
+                if (pack.Broken != null || pack.Disabled || string.IsNullOrEmpty(pack.Slot))
+                {
+                    continue;
+                }
+
+                if (bySlot.ContainsKey(pack.Slot))
+                {
+                    pack.Overridden = true;
+                    continue;
+                }
+
+                bySlot[pack.Slot] = pack;
+                Logger.LogInfo("Track " + pack.Slot + " will be replaced by '" + pack.Name + "'.");
+            }
+        }
+
+        void UnloadPacks()
+        {
+            foreach (TrackPack pack in packs)
+            {
+                pack.Close();
+            }
+
+            packs.Clear();
+            bySlot.Clear();
+        }
+
+        /// <summary>The active pack replacing a track id such as "E1C1", or null.</summary>
+        internal static TrackPack PackForSlot(string slot)
+        {
+            TrackPack pack;
+            if (Instance == null || !Instance.Enabled || string.IsNullOrEmpty(slot))
+            {
+                return null;
+            }
+
+            return Instance.bySlot.TryGetValue(slot, out pack) ? pack : null;
+        }
+
+        /// <summary>
+        /// Swaps the name and thumbnail of replaced tracks in a cup. Called whenever the game localizes a cup,
+        /// which is what fills in the track names shown in the menus.
+        /// </summary>
+        internal void ApplyCup(ChampionShipData cup)
+        {
+            if (cup == null || cup.Tracks == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < cup.Tracks.Length; i++)
+            {
+                TrackPack pack = PackForSlot(cup.Tracks[i]);
+                if (pack == null)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(pack.TrackName) && cup.TracksName != null && i < cup.TracksName.Length)
+                {
+                    cup.TracksName[i] = pack.TrackName;
+                }
+
+                if (pack.Thumbnail != null && cup.Sprites != null && i < cup.Sprites.Length)
+                {
+                    if (!originalSprites.ContainsKey(cup))
+                    {
+                        originalSprites[cup] = (Sprite[])cup.Sprites.Clone();
+                    }
+
+                    cup.Sprites[i] = pack.Thumbnail;
+                }
+            }
+        }
+
+        void RefreshThumbnailsOfLoadedCups()
         {
             try
             {
-                // AccessTools.Method finds a method using reflection
-                // Reflection allows examining code at runtime
-                var loadSceneMethod = AccessTools.Method(typeof(SceneManager), "LoadScene", new[] { typeof(string) });
-                if (loadSceneMethod != null)
+                if (PlayerGameEntities.ChampionShipDataList == null)
                 {
-                    // Patch the method with our prefix
-                    harmony.Patch(loadSceneMethod,
-                        new HarmonyMethod(typeof(TrackPatches).GetMethod(nameof(TrackPatches.LoadScenePrefix))));
-                    Logger.LogInfo("Patched SceneManager.LoadScene(string)");
+                    return;
                 }
 
-                // Also patch the async version
-                var loadSceneAsyncMethod = AccessTools.Method(typeof(SceneManager), "LoadSceneAsync", new[] { typeof(string) });
-                if (loadSceneAsyncMethod != null)
+                foreach (ChampionShipData cup in PlayerGameEntities.ChampionShipDataList)
                 {
-                    harmony.Patch(loadSceneAsyncMethod,
-                        new HarmonyMethod(typeof(TrackPatches).GetMethod(nameof(TrackPatches.LoadSceneAsyncPrefix))));
-                    Logger.LogInfo("Patched SceneManager.LoadSceneAsync(string)");
+                    ApplyCup(cup);
                 }
             }
             catch (Exception ex)
             {
-                Logger.LogWarning("Failed to patch scene loading: " + ex.Message);
+                Logger.LogWarning("Could not refresh the cup thumbnails: " + ex.Message);
             }
         }
 
-        // This function scans the custom tracks folder for track files
-        // It builds a mapping of original track names to custom files
-        void LoadTrackMappings()
+        void RestoreSprites()
         {
-            trackMappings.Clear();
-            string path = customTracksPath.Value;
-
-            // Check if the directory exists
-            if (!Directory.Exists(path))
+            foreach (KeyValuePair<ChampionShipData, Sprite[]> pair in originalSprites)
             {
-                Logger.LogWarning("Custom tracks directory does not exist: " + path);
-                Logger.LogInfo("Create the directory and place your custom track .unity files there.");
+                if (pair.Key != null && pair.Key.Sprites != null)
+                {
+                    Array.Copy(pair.Value, pair.Key.Sprites, Math.Min(pair.Value.Length, pair.Key.Sprites.Length));
+                }
+            }
+
+            originalSprites.Clear();
+        }
+
+        // ------------------------------------------------------------------ window
+
+        void Update()
+        {
+            if (Input.GetKeyDown(windowKey.Value))
+            {
+                SetWindow(!showWindow);
+            }
+        }
+
+        void SetWindow(bool open)
+        {
+            if (showWindow == open)
+            {
                 return;
             }
 
-            // Search for .unity files (Unity scene files)
-            // SearchOption.AllDirectories searches subdirectories too
-            string[] unityFiles = Directory.GetFiles(path, "*.unity", SearchOption.AllDirectories);
-
-            foreach (var file in unityFiles)
+            showWindow = open;
+            if (open)
             {
-                // Get the relative path from the custom tracks folder
-                string relativePath = file.Substring(path.Length).TrimStart(Path.DirectorySeparatorChar);
+                cursorWasVisible = Cursor.visible;
+                previousLock = Cursor.lockState;
+                Cursor.visible = true;
+                Cursor.lockState = CursorLockMode.None;
+            }
+            else
+            {
+                Cursor.visible = cursorWasVisible;
+                Cursor.lockState = previousLock;
+            }
+        }
 
-                // Get the file name without extension
-                string sceneName = Path.GetFileNameWithoutExtension(file);
+        void OnGUI()
+        {
+            if (showWindow)
+            {
+                windowRect = GUI.Window(0x54524B4C, windowRect, DrawWindow, "Fiausch Track Loader  " + windowKey.Value + " close");
+            }
+        }
 
-                // Try to map to original track names
-                // Garfield Kart uses codes like "E1C1" (Episode 1, Circuit 1)
-                // or "E4C3" (Episode 4, Circuit 3)
-                if (sceneName.Length == 4 && char.IsUpper(sceneName[0]) && char.IsDigit(sceneName[1]) && sceneName[2] == 'C')
+        void DrawWindow(int id)
+        {
+            bool on = GUILayout.Toggle(Enabled, "Enabled");
+            if (on != Enabled)
+            {
+                Enabled = on;
+            }
+
+            GUILayout.Label("Folder: " + TracksFolder);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Rescan folder", GUILayout.Width(130f)))
+            {
+                ScanPacks();
+            }
+
+            GUILayout.Label("Changes apply the next time a track loads.");
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
+
+            scroll = GUILayout.BeginScrollView(scroll, GUILayout.ExpandHeight(true));
+            if (packs.Count == 0)
+            {
+                GUILayout.Label("No .gktrack files found.");
+            }
+
+            foreach (TrackPack pack in packs)
+            {
+                GUILayout.BeginVertical(GUI.skin.box);
+                GUILayout.BeginHorizontal();
+                bool packOn = GUILayout.Toggle(!pack.Disabled, " " + pack.Name, GUILayout.Width(240f));
+                if (packOn == pack.Disabled)
                 {
-                    trackMappings[sceneName] = file;
-                    Logger.LogInfo("Mapped track: " + sceneName + " -> " + relativePath);
+                    pack.Disabled = !packOn;
+                    SaveDisabled();
+                    RebuildSlots();
+                    RefreshThumbnailsOfLoadedCups();
+                }
+
+                GUILayout.Label(pack.Broken != null ? "BROKEN" : string.IsNullOrEmpty(pack.Slot) ? "no track slot" : "replaces " + pack.Slot + (pack.Overridden ? " (overridden)" : ""));
+                GUILayout.EndHorizontal();
+                if (pack.Broken != null)
+                {
+                    GUILayout.Label(pack.Broken);
                 }
                 else
                 {
-                    // Also allow direct name matching
-                    // If your custom track is named exactly like the original
-                    trackMappings[sceneName] = file;
-                    Logger.LogInfo("Added track mapping: " + sceneName + " -> " + relativePath);
+                    string line = pack.TrackName + (string.IsNullOrEmpty(pack.Author) ? "" : "  by " + pack.Author) + "  -  " + pack.SceneCount + " scene(s)";
+                    GUILayout.Label(line);
+                }
+
+                GUILayout.EndVertical();
+            }
+
+            GUILayout.EndScrollView();
+            GUILayout.Label(status);
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
+        }
+
+        void SaveDisabled()
+        {
+            var names = new List<string>();
+            foreach (TrackPack pack in packs)
+            {
+                if (pack.Disabled)
+                {
+                    names.Add(pack.Name);
                 }
             }
 
-            Logger.LogInfo("Loaded " + trackMappings.Count + " track mappings.");
-        }
-
-        // This function checks if a custom scene exists for a given track name
-        // out parameter allows returning multiple values
-        public static bool TryGetCustomScene(string originalSceneName, out string customScenePath)
-        {
-            customScenePath = null;
-
-            // Get our plugin instance
-            var instance = BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(PluginGuid, out var info) ? info.Instance as Plugin : null;
-            if (instance == null || !instance.Enabled)
+            disabledPacks.Clear();
+            foreach (string name in names)
             {
-                return false;
+                disabledPacks.Add(name);
             }
 
-            // Check if we have a mapping for this scene
-            if (trackMappings.TryGetValue(originalSceneName, out string mappedPath))
+            disabledEntry.Value = string.Join(",", names.ToArray());
+        }
+    }
+
+    /// <summary>One .gktrack file: an AssetBundle with the track's scenes plus optional text / picture next to it.</summary>
+    internal sealed class TrackPack
+    {
+        static readonly string[] Roles = { "_RENDERER", "_GRAPH", "_LD" };
+
+        readonly string file;
+        AssetBundle bundle;
+        string[] scenePaths = new string[0];
+
+        public string Name;
+        public string TrackName;
+        public string Author = "";
+        public string Slot = "";
+        public string Broken;
+        public bool Disabled;
+        public bool Overridden;
+        public Sprite Thumbnail;
+
+        public int SceneCount
+        {
+            get { return scenePaths.Length; }
+        }
+
+        public TrackPack(string file)
+        {
+            this.file = file;
+            Name = Path.GetFileNameWithoutExtension(file);
+            TrackName = Name;
+        }
+
+        public void Open(BepInEx.Logging.ManualLogSource log)
+        {
+            try
             {
-                customScenePath = mappedPath;
-                return true;
+                ReadManifest();
+                bundle = AssetBundle.LoadFromFile(file);
+                if (bundle == null)
+                {
+                    Broken = "Could not open the AssetBundle (wrong Unity version or not a bundle).";
+                    return;
+                }
+
+                if (!bundle.isStreamedSceneAssetBundle)
+                {
+                    Broken = "This bundle contains no scenes. Build a scene bundle (see mod_description.txt).";
+                    return;
+                }
+
+                scenePaths = bundle.GetAllScenePaths();
+                if (string.IsNullOrEmpty(Slot))
+                {
+                    // No manifest: a main scene named like a game track (E1C3...) says which one it replaces.
+                    foreach (string path in scenePaths)
+                    {
+                        string scene = Path.GetFileNameWithoutExtension(path);
+                        if (RoleOf(scene) == null && IsTrackId(scene))
+                        {
+                            Slot = scene.ToUpperInvariant();
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrEmpty(Slot))
+                {
+                    log.LogWarning("Pack '" + Name + "' does not say which track it replaces (add 'replaces = E1C1' to " + Path.ChangeExtension(file, ".txt") + ").");
+                }
+                else if (FindScene(null) == null)
+                {
+                    Broken = "No main scene found in the bundle.";
+                }
+
+                LoadThumbnail();
+            }
+            catch (Exception ex)
+            {
+                Broken = ex.Message;
+                log.LogWarning("Pack '" + Name + "' failed to open: " + ex);
+            }
+        }
+
+        public void Close()
+        {
+            try
+            {
+                if (bundle != null)
+                {
+                    bundle.Unload(false);
+                }
+            }
+            catch
+            {
+            }
+
+            bundle = null;
+            if (Thumbnail != null)
+            {
+                UnityEngine.Object.Destroy(Thumbnail);
+                Thumbnail = null;
+            }
+        }
+
+        /// <summary>Which of the track's four scenes a scene name is: "_RENDERER", "_GRAPH", "_LD", or null for the main scene.</summary>
+        public static string RoleOf(string sceneName)
+        {
+            foreach (string role in Roles)
+            {
+                if (sceneName.EndsWith(role, StringComparison.OrdinalIgnoreCase))
+                {
+                    return role;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The scene path inside the bundle for a role (null = main scene). Null when the pack has no such scene.</summary>
+        public string FindScene(string role)
+        {
+            string main = null;
+            foreach (string path in scenePaths)
+            {
+                string scene = Path.GetFileNameWithoutExtension(path);
+                string sceneRole = RoleOf(scene);
+                if (role != null)
+                {
+                    if (string.Equals(sceneRole, role, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return path;
+                    }
+                }
+                else if (sceneRole == null)
+                {
+                    if (string.Equals(scene, Slot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return path;
+                    }
+
+                    if (main == null)
+                    {
+                        main = path;
+                    }
+                }
+            }
+
+            return role == null ? main : null;
+        }
+
+        static bool IsTrackId(string name)
+        {
+            foreach (string id in Enum.GetNames(typeof(TrackId)))
+            {
+                if (id != "NONE" && id != "COUNT" && string.Equals(id, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
 
             return false;
         }
 
-        // This function manually adds a track mapping
-        // Useful for tracks that don't match the auto-detection pattern
-        public static void AddTrackMapping(string originalName, string customFilePath)
+        // The optional "<pack>.txt" next to the bundle: lines of "key = value" (replaces, name, author).
+        void ReadManifest()
         {
-            trackMappings[originalName] = customFilePath;
-            if (PublicLogger != null)
+            string manifest = Path.ChangeExtension(file, ".txt");
+            if (!File.Exists(manifest))
             {
-                PublicLogger.LogInfo("Added manual track mapping: " + originalName + " -> " + customFilePath);
+                return;
+            }
+
+            foreach (string raw in File.ReadAllLines(manifest, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (line.Length == 0 || line[0] == '#' || eq < 1)
+                {
+                    continue;
+                }
+
+                string key = line.Substring(0, eq).Trim().ToLowerInvariant();
+                string value = line.Substring(eq + 1).Trim();
+                if (key == "replaces" || key == "slot")
+                {
+                    Slot = value.ToUpperInvariant();
+                }
+                else if (key == "name")
+                {
+                    TrackName = value;
+                }
+                else if (key == "author")
+                {
+                    Author = value;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(Slot) && !IsTrackId(Slot))
+            {
+                Broken = "'" + Slot + "' is not a game track. Use E1C1 ... E4C4.";
             }
         }
 
-        // This function removes a track mapping
-        public static void RemoveTrackMapping(string originalName)
+        void LoadThumbnail()
         {
-            if (trackMappings.Remove(originalName) && PublicLogger != null)
+            string picture = Path.ChangeExtension(file, ".png");
+            if (!File.Exists(picture))
             {
-                PublicLogger.LogInfo("Removed track mapping: " + originalName);
+                return;
+            }
+
+            var texture = new Texture2D(2, 2);
+            if (texture.LoadImage(File.ReadAllBytes(picture)))
+            {
+                Thumbnail = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f));
+            }
+        }
+
+        /// <summary>Loads one of the pack's scenes additively (the same way the game loads its own).</summary>
+        public IEnumerator LoadScene(string role, bool setActive)
+        {
+            string path = FindScene(role);
+            if (path == null)
+            {
+                yield break;
+            }
+
+            AsyncOperation op = SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            if (op == null)
+            {
+                yield break;
+            }
+
+            yield return op;
+            if (setActive)
+            {
+                Scene scene = SceneManager.GetSceneByName(Path.GetFileNameWithoutExtension(path));
+                if (scene.IsValid())
+                {
+                    SceneManager.SetActiveScene(scene);
+                }
             }
         }
     }
 
-    // This static class contains our Harmony patches
-    // Patches intercept and modify game code execution
-    public static class TrackPatches
+    internal static class TrackPatches
     {
-        // This patch intercepts SceneManager.LoadScene(string)
-        // HarmonyPrefix means this runs BEFORE the original method
-        public static bool LoadScenePrefix(string sceneName)
+        /// <summary>
+        /// LoadingManager.SafeAddSceneAsync(string sceneName, bool setActive) is an iFiauschtor: calling it only builds the
+        /// coroutine. The prefix swaps that coroutine for one that loads from the pack, and skips the original.
+        /// </summary>
+        public static bool SafeAddScenePrefix(string sceneName, bool setActive, ref IEnumerator __result)
         {
-            // Check if we have a custom scene for this track
-            if (Plugin.TryGetCustomScene(sceneName, out string customPath))
+            try
             {
-                try
+                string role = TrackPack.RoleOf(sceneName);
+                string slot = role == null ? sceneName : sceneName.Substring(0, sceneName.Length - role.Length);
+                TrackPack pack = Plugin.PackForSlot(slot);
+                if (pack == null)
                 {
-                    if (Plugin.PublicLogger != null)
-                    {
-                        Plugin.PublicLogger.LogInfo("Loading custom track: " + sceneName + " from " + customPath);
-                    }
-
-                    // IMPORTANT: Loading custom Unity scenes at runtime is complex
-                    // Unity's scene system requires proper serialization and loading
-                    // This is a simplified placeholder for demonstration
-
-                    // In a full implementation, you would need to:
-                    // 1. Use AssetBundle.LoadFromFile to load a packaged scene
-                    // 2. Use SceneManager.LoadSceneAsync with the loaded scene
-                    // 3. Handle scene dependencies and references
-
-                    // For now, we'll just log that we found a custom track
-                    // and let the original method load the default track
-                    Plugin.PublicLogger.LogWarning("Custom track loading requires Unity AssetBundles. Using original track for now.");
-
-                    // Return true to continue with the original method
-                    // In a full implementation, you would return false after loading the custom scene
                     return true;
                 }
-                catch (Exception ex)
+
+                Plugin.Log.LogInfo("Loading " + sceneName + " from the pack '" + pack.Name + "'.");
+                __result = pack.LoadScene(role, setActive);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Custom track failed, using the original: " + ex.Message);
+                return true;
+            }
+        }
+
+        /// <summary>GkLeaderboardManager.AddScore(grandPrixId, trackId, time, code): skipped for replaced tracks.</summary>
+        public static bool AddScorePrefix(int grandPrixId, int trackId)
+        {
+            try
+            {
+                var cups = PlayerGameEntities.ChampionShipDataList;
+                if (cups != null && grandPrixId >= 0 && grandPrixId < cups.Count && trackId >= 0 && trackId < cups[grandPrixId].Tracks.Length)
                 {
-                    if (Plugin.PublicLogger != null)
+                    TrackPack pack = Plugin.PackForSlot(cups[grandPrixId].Tracks[trackId]);
+                    if (pack != null)
                     {
-                        Plugin.PublicLogger.LogWarning("Failed to load custom scene: " + ex.Message);
+                        Plugin.Log.LogInfo("Not uploading the time: " + cups[grandPrixId].Tracks[trackId] + " is the custom track '" + pack.Name + "'.");
+                        return false;
                     }
                 }
             }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Leaderboard check failed: " + ex.Message);
+            }
 
-            // Return true to continue with the original method
             return true;
         }
 
-        // This patch intercepts SceneManager.LoadSceneAsync(string)
-        // Used for asynchronous scene loading (shows loading screens)
-        public static bool LoadSceneAsyncPrefix(string sceneName)
+        public static void LocalizePostfix(ChampionShipData __instance)
         {
-            // Use the same logic as the synchronous version
-            return LoadScenePrefix(sceneName);
+            if (Plugin.Instance != null)
+            {
+                Plugin.Instance.ApplyCup(__instance);
+            }
         }
     }
 }

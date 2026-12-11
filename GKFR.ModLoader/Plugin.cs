@@ -26,7 +26,7 @@ namespace GKFR.ModLoader
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.modloader";
-        public const string PluginName = "Tera GKFR Mod Loader";
+        public const string PluginName = "Fiausch GKFR Mod Loader";
         public const string PluginVersion = "2.2.1";
 
         internal static ManualLogSource Log;

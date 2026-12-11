@@ -1,0 +1,46 @@
+# Better Lobbies
+
+## What it does
+Gives the host of a multiplayer lobby more control:
+- how many players can join (2 to 8)
+- the engine class (CC) for everyone in the lobby
+- banning tracks so they are never offered
+- how many tracks the players vote between (1 to 8 instead of always 4)
+- re-rolling the offered tracks
+
+## Installation
+1. Copy GKFR.BetterLobbies.dll to BepInEx/plugins
+2. For the CC option also install GKFR.CC (it does the actual speed change)
+3. Launch the game
+
+## How to use
+Press Insert to open the Lobby Tools window (it works in menus and in a lobby).
+
+- Players: slider 2-8. Used when you create a lobby; while you are the host of a lobby it changes that
+  lobby immediately. It cannot go below the number of players already inside.
+- Engine class (CC): type a value (or press Off / 50 / 100 / 150) and press Set. Everyone in the lobby who
+  has Better Lobbies and GKFR.CC gets that CC for the lobby, and gets their own setting back when they
+  leave. Off means nobody is forced.
+- Tracks to vote between: slider 1-8. Fewer than 4 hides the unused vote buttons. More than 4 adds extra
+  tiles to the vote screen (experimental).
+- Banned tracks: tick a track and it is never offered or chosen by RANDOM.
+- Re-roll the tracks: draws a new set with your current settings. Only the host, and only after the track
+  selection screen has been opened once (the tracks are drawn when it opens).
+
+Track settings are used when the host opens the track selection screen, or when you press Re-roll.
+
+## Configuration (BepInEx/config/gkfr.betterlobbies.cfg)
+- General.Enabled
+- Input.WindowKey (default Insert)
+- Lobby.MaxPlayers (2-8, default 8)
+- Lobby.ForcedCc (0 = off)
+- Tracks.Choices (1-8, default 4)
+- Tracks.Banned (for example E1C1,E3C4)
+
+## Good to know
+- Only the host's settings matter; guests cannot change the lobby.
+- Players WITHOUT this mod still play: they see the first 5 vote buttons and can vote normally. They do not
+  get the forced CC and do not see extra tiles beyond the 5th.
+- The game has 8 kart slots, so 8 is the maximum number of players.
+- After a re-roll, players who already voted may need to vote again because the buttons now mean other tracks.
+- Grand Prix lobbies vote between cups; track bans and counts apply to Single Race lobbies only.

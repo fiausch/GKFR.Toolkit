@@ -12,7 +12,7 @@ namespace GKFR.GhostReplay
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.ghostreplay";
-        public const string PluginName = "Tera GKFR Ghost Replay";
+        public const string PluginName = "Fiausch GKFR Ghost Replay";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -46,7 +46,7 @@ namespace GKFR.GhostReplay
             replayKey = Config.Bind("Recording", "ReplayKey", KeyCode.F2, "Key to play back ghost replay");
             ghostTransparency = Config.Bind("Display", "GhostTransparency", 0.5f, "Transparency level of ghost kart (0-1)");
 
-            Logger.LogInfo("Tera GKFR Ghost Replay loaded. Toggle with " + toggleKey.Value + ".");
+            Logger.LogInfo("Fiausch GKFR Ghost Replay loaded. Toggle with " + toggleKey.Value + ".");
         }
 
         void Update()

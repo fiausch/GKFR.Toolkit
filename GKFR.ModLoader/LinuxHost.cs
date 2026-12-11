@@ -18,7 +18,19 @@ namespace GKFR.ModLoader
         const string WorkDirUnix = "/tmp/gkfr-modloader";
 
         // Tries the tool directly, then through the usual ways out of a Flatpak / Steam container.
-        const string Launchers = "\"\" \"flatpak-spawn --host\" \"steam-runtime-launch-client --alongside-steam --host --\"";
+        const string Launchers = "\"\" " +
+            "\"/usr/lib/pressure-vessel/from-host/bin/steam-runtime-launch-client --alongside-steam --host --\" " +
+            "\"steam-runtime-launch-client --alongside-steam --host --\" " +
+            "\"flatpak-spawn --host\"";
+
+        // Written to the log so a failure can be diagnosed: what the game's (container) side can see.
+        const string DiagScript =
+            "d=" + WorkDirUnix + "/diag.txt\n" +
+            "{ echo \"uid: $(id -u)  container: ${PRESSURE_VESSEL_RUNTIME:-no}\"; " +
+            "echo \"xdg-open: $(command -v xdg-open)  kdialog: $(command -v kdialog)  zenity: $(command -v zenity)\"; " +
+            "echo \"launch-client: $(command -v steam-runtime-launch-client)\"; " +
+            "ls /usr/lib/pressure-vessel/from-host/bin 2>&1 | head -5; " +
+            "echo \"/run/host: $(ls /run/host 2>&1 | head -3 | tr '\\n' ' ')\"; } > \"$d\" 2>&1\n";
 
         static bool? isWine;
 
@@ -46,7 +58,8 @@ namespace GKFR.ModLoader
                 }
                 catch
                 {
-                    isWine = false;
+                    // The export can be missing in newer builds; Wine always maps the Linux root to Z:.
+                    isWine = Directory.Exists("Z:\\usr") || Directory.Exists("Z:\\bin");
                 }
 
                 if (isWine.Value)
@@ -190,6 +203,7 @@ namespace GKFR.ModLoader
                 "out=" + WorkDirUnix + "/open.txt\n" +
                 "p=" + Quote(unix) + "\n" +
                 "rm -f \"$out\"\n" +
+                DiagScript +
                 "res=fail\n" +
                 "for pre in " + Launchers + "; do\n" +
                 "  if $pre sh -c 'command -v xdg-open' >/dev/null 2>&1; then\n" +
@@ -204,6 +218,18 @@ namespace GKFR.ModLoader
 
             string result = WaitForFile("open.txt", 4000);
             Plugin.Log.LogInfo("Open folder on the Linux desktop: " + (result ?? "no answer") + " (" + unix + ")");
+            try
+            {
+                string diag = WorkDirWindows + "\\diag.txt";
+                if (File.Exists(diag))
+                {
+                    Plugin.Log.LogInfo("Linux side diagnostics:\n" + File.ReadAllText(diag));
+                }
+            }
+            catch
+            {
+            }
+
             return result == "ok";
         }
 
@@ -226,6 +252,7 @@ namespace GKFR.ModLoader
                 "out=" + WorkDirUnix + "/pick.txt\n" +
                 "start=" + Quote(start) + "\n" +
                 "rm -f \"$out\"\n" +
+                DiagScript +
                 "res=__NOTOOL__\n" +
                 "for pre in " + Launchers + "; do\n" +
                 "  if $pre sh -c 'command -v kdialog' >/dev/null 2>&1; then\n" +

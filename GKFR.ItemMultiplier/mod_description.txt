@@ -47,7 +47,7 @@ static void MultiplyItemQuantityPostfix(KartBonusMgr __instance, int driverId, b
     var itemTabField = AccessTools.Field(typeof(KartBonusMgr), "m_ItemTab");
     var itemTab = itemTabField.GetValue(__instance);
     
-    // Iterate through all slots
+    // IFiauschte through all slots
     var itemArray = (Array)itemTab;
     for (int i = 0; i < itemArray.Length; i++) {
         var kartBonus = itemArray.GetValue(i);

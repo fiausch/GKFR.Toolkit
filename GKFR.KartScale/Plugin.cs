@@ -10,7 +10,7 @@ namespace GKFR.KartScale
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "gkfr.kartscale";
-        public const string PluginName = "Tera GKFR Kart Scale";
+        public const string PluginName = "Fiausch GKFR Kart Scale";
         public const string PluginVersion = "1.0.0";
 
         internal static Plugin Instance;
@@ -49,7 +49,7 @@ namespace GKFR.KartScale
 
             harmony = new Harmony(PluginGuid);
             
-            Logger.LogInfo("Tera GKFR Kart Scale loaded. Use keypad +/- to adjust scale.");
+            Logger.LogInfo("Fiausch GKFR Kart Scale loaded. Use keypad +/- to adjust scale.");
         }
 
         void Update()

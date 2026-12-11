@@ -21,7 +21,7 @@ namespace GKFR.AssetLoader
         // Constants are values that never change
         // const means the value is fixed at compile time
         public const string PluginGuid = "gkfr.assetloader";
-        public const string PluginName = "Tera GKFR Asset Loader";
+        public const string PluginName = "Fiausch GKFR Asset Loader";
         public const string PluginVersion = "1.0.0";
 
         // ConfigEntry<T> is a BepInEx type for storing configuration values
@@ -92,7 +92,7 @@ namespace GKFR.AssetLoader
             ApplyPatches();
 
             // Log that we loaded successfully
-            Logger.LogInfo("Tera GKFR Asset Loader loaded. Custom assets path: " + customAssetsPath.Value);
+            Logger.LogInfo("Fiausch GKFR Asset Loader loaded. Custom assets path: " + customAssetsPath.Value);
             string fullPath = GetFullPath(customAssetsPath.Value);
             Logger.LogInfo("Looking for custom assets for Arlene in: " + fullPath);
             Logger.LogInfo("Custom assets directory exists: " + Directory.Exists(fullPath));
