@@ -1,0 +1,6 @@
+public enum BONUS_ANIM_STATE
+{
+	STOPPED,
+	STARTED,
+	DECELERATED
+}

@@ -1,0 +1,17 @@
+public enum LogTeam
+{
+	ANYONE,
+	ANIM,
+	CODE,
+	RTC,
+	DESIGN,
+	FX,
+	LEVEL_DESIGN,
+	LOCALIZATION,
+	MODELING,
+	SHADING,
+	SOUND,
+	TEXTURING,
+	UI,
+	WRITER
+}
