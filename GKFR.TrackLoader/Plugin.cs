@@ -667,7 +667,7 @@ namespace GKFR.TrackLoader
     internal static class TrackPatches
     {
         /// <summary>
-        /// LoadingManager.SafeAddSceneAsync(string sceneName, bool setActive) is an iFiauschtor: calling it only builds the
+        /// LoadingManager.SafeAddSceneAsync(string sceneName, bool setActive) is an iterator: calling it only builds the
         /// coroutine. The prefix swaps that coroutine for one that loads from the pack, and skips the original.
         /// </summary>
         public static bool SafeAddScenePrefix(string sceneName, bool setActive, ref IEnumerator __result)

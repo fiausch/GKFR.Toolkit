@@ -75,7 +75,7 @@ static bool SetInvulnerabilityActivePrefix(Driver __instance, bool value)
 ### ApplyGodmodeToAll()
 
 Called when godmode state changes:
-1. IFiauschtes through all drivers in `GameMode.Drivers.Values`
+1. Iterates through all drivers in `GameMode.Drivers.Values`
 2. Determines if each driver should be protected based on mode
 3. Calls `SetInvulnerabilityActive(shouldProtect && isGodmodeActive)`
 

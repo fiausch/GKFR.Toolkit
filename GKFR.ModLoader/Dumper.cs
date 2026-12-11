@@ -315,7 +315,7 @@ namespace GKFR.ModLoader
             if (selectable != null)
             {
                 Navigation nav = selectable.navigation;
-                sb.Append("  selectable[inFiauschctable=").Append(selectable.inFiauschctable).Append(" nav=").Append(nav.mode);
+                sb.Append("  selectable[interactable=").Append(selectable.interactable).Append(" nav=").Append(nav.mode);
                 if (nav.mode == Navigation.Mode.Explicit)
                 {
                     sb.Append(" up=").Append(Target(nav.selectOnUp)).Append(" down=").Append(Target(nav.selectOnDown))

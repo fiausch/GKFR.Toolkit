@@ -79,4 +79,4 @@ The mod maintains a simple boolean state in `enabledEntry` that's bound to confi
 - **Assembly**: GKFRAssembly-CSharp.dll
 - **Patched Types**: `GameMode`, `MenuHDResultsLeaderboard`
 - **Patch Strategy**: Prefix patches at method entry
-- **Collision Handling**: None - this mod doesn't inFiauschct with other mods
+- **Collision Handling**: None - this mod doesn't interact with other mods

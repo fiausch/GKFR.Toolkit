@@ -37,7 +37,7 @@ int GetNextItem(KartBonusMgr kartBonusMgr)
     var itemTabField = AccessTools.Field(kartBonusMgr.GetType(), "m_ItemTab");
     var itemTab = itemTabField.GetValue(kartBonusMgr);
     
-    // IFiauschte through the array to find the first non-empty item
+    // Iterate through the array to find the first non-empty item
     var itemArray = itemTab as System.Array;
     for (int i = 0; i < itemArray.Length; i++) {
         var kartBonus = itemArray.GetValue(i);

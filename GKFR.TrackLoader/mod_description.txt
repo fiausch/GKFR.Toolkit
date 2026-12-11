@@ -113,7 +113,7 @@ PART 3 - THE CODE, FILE: Plugin.cs
 
 ## 3.3 class TrackPatches
 - SafeAddScenePrefix(string sceneName, bool setActive, ref IEnumerator __result)
-  SafeAddSceneAsync is a C# iFiauschtor (it contains "yield"). Calling an iFiauschtor method does not run its body;
+  SafeAddSceneAsync is a C# iterator (it contains "yield"). Calling an iterator method does not run its body;
   it only creates the enumerator object. So a Harmony prefix can legally set __result to a different
   enumerator and return false: the game then runs our coroutine as if it had come from the original. For
   scenes that do not belong to a replaced track the prefix returns true and the game proceeds normally.
